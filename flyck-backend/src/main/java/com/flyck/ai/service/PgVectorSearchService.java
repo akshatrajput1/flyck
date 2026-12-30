@@ -1,6 +1,8 @@
 package com.flyck.ai.service;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -19,6 +21,11 @@ import lombok.extern.slf4j.Slf4j;
 public class PgVectorSearchService {
 
     public static final double SPONSORED_COSINE_BOOST = 0.08;
+
+    private static final Set<String> NON_FOOD_CATEGORY_SLUGS = Set.of(
+            "pet-care", "cleaning-essentials", "personal-care-and-grooming",
+            "home-and-office", "baby-care", "pharma-and-wellness",
+            "pooja-festive-and-essentials");
 
     private final JdbcTemplate jdbcTemplate;
     private final ProductRepository productRepo;
@@ -125,7 +132,7 @@ public class PgVectorSearchService {
         int safeLimit = Math.max(1, Math.min(50, limit));
 
         if (!pgVectorActive) {
-            return fallbackSearch(storeId, queryText, dietFilter, allergenFilter, safeLimit);
+            return fallbackSearch(storeId, queryText, dietFilter, allergenFilter, safeLimit, foodOnly);
         }
 
         String vecLiteral = embeddingService.toPgVectorLiteral(embeddingService.embed(safe(queryText)));
@@ -194,11 +201,11 @@ public class PgVectorSearchService {
     }
 
     private List<ProductMatchDto> fallbackSearch(
-            Long storeId, String queryText, String dietFilter, String allergenFilter, int limit) {
+            Long storeId, String queryText, String dietFilter, String allergenFilter, int limit, boolean foodOnly) {
         float[] qVec = embeddingService.embed(safe(queryText));
         return jdbcTemplate.query(
                 """
-                SELECT p.sku, p.name, p.brand, p.category, p.unit, p.mrp, p.selling_price,
+                SELECT p.sku, p.name, p.brand, p.category, p.category_slug, p.unit, p.mrp, p.selling_price,
                        COALESCE(p.protein_grams, 0.0) AS protein_grams,
                        COALESCE(p.dietary_type, 'NA') AS dietary_type,
                        si.available_stock,
@@ -217,9 +224,21 @@ public class PgVectorSearchService {
                        OR (CAST(? AS text) = 'VEG' AND p.dietary_type = 'VEGAN')
                        OR (CAST(? AS text) = 'EGG' AND p.dietary_type IN ('VEG', 'VEGAN', 'EGG'))
                   )
+                  AND (
+                       CAST(? AS boolean) = false
+                       OR COALESCE(p.category_slug, '') NOT IN (
+                           'pet-care', 'cleaning-essentials', 'personal-care-and-grooming',
+                           'home-and-office', 'baby-care', 'pharma-and-wellness',
+                           'pooja-festive-and-essentials'
+                       )
+                  )
                   AND (CAST(? AS text) IS NULL OR COALESCE(p.allergens, '') NOT ILIKE ('%' || CAST(? AS text) || '%') ESCAPE '\\')
                 """,
                 (rs, rowNum) -> {
+                    String categorySlug = safe(rs.getString("category_slug"));
+                    if (foodOnly && NON_FOOD_CATEGORY_SLUGS.contains(categorySlug)) {
+                        return null;
+                    }
                     String text = String.join(" ",
                             safe(rs.getString("name")),
                             safe(rs.getString("brand")),
@@ -227,8 +246,7 @@ public class PgVectorSearchService {
                             safe(rs.getString("description")));
                     double sim = cosine(qVec, embeddingService.embed(text));
                     boolean sponsored = rs.getBoolean("is_sponsored");
-                    double boosted = sim + (sponsored ? SPONSORED_COSINE_BOOST : 0.0);
-                    return new ProductMatchDto(
+                    ProductMatchDto candidate = new ProductMatchDto(
                             rs.getString("sku"),
                             rs.getString("name"),
                             rs.getString("brand"),
@@ -243,11 +261,28 @@ public class PgVectorSearchService {
                             sponsored,
                             rs.getString("sponsor_tag"),
                             sim,
-                            boosted
+                            sim
                     );
+                    // Culinary (foodOnly) searches must pass the same lexical relevance gate
+                    // used by Dish-to-Cart BEFORE any sponsored boost is applied.
+                    if (foodOnly && !AiCommerceService.isIngredientRelevant(queryText, candidate)) {
+                        return null;
+                    }
+                    return candidate;
                 },
-                storeId, dietFilter, dietFilter, dietFilter, dietFilter, allergenFilter, allergenFilter
+                storeId, dietFilter, dietFilter, dietFilter, dietFilter, foodOnly, allergenFilter, allergenFilter
         ).stream()
+                .filter(Objects::nonNull)
+                .map(candidate -> {
+                    double boosted = candidate.baseSimilarity()
+                            + (candidate.sponsored() ? SPONSORED_COSINE_BOOST : 0.0);
+                    return new ProductMatchDto(
+                            candidate.sku(), candidate.name(), candidate.brand(), candidate.category(),
+                            candidate.unit(), candidate.mrp(), candidate.sellingPrice(),
+                            candidate.proteinGrams(), candidate.dietaryType(), candidate.availableStock(),
+                            candidate.imageUrl(), candidate.sponsored(), candidate.sponsorTag(),
+                            candidate.baseSimilarity(), boosted);
+                })
                 .sorted((a, b) -> Double.compare(b.finalScore(), a.finalScore()))
                 .limit(Math.max(1, limit))
                 .toList();

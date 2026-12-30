@@ -222,11 +222,11 @@ public class AiCommerceService {
         return result;
     }
 
-    private boolean isIngredientRelevant(String ingredientName, ProductMatchDto match) {
+    static boolean isIngredientRelevant(String ingredientName, ProductMatchDto match) {
         return lexicalHitScore(ingredientName, match) > 0;
     }
 
-    private int lexicalHitScore(String ingredientName, ProductMatchDto match) {
+    static int lexicalHitScore(String ingredientName, ProductMatchDto match) {
         String nameLow = match.name() != null ? match.name().toLowerCase(java.util.Locale.ROOT) : "";
         String catLow = match.category() != null ? match.category().toLowerCase(java.util.Locale.ROOT) : "";
         // Strip brand prefix tokens like "Eggoz" when matching eggs against milk/yogurt!

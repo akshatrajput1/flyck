@@ -3,17 +3,25 @@ package com.flyck.payment.service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.flyck.inventory.service.InventoryService;
+import com.flyck.notification.OrderConfirmedEmailEvent;
 import com.flyck.order.entity.Order;
 import com.flyck.order.entity.Order.OrderStatus;
 import com.flyck.order.entity.Order.PaymentStatus;
@@ -48,6 +56,18 @@ public class PaymentService {
     private final OrderEventPublisher eventPublisher;
     private final JdbcTemplate jdbcTemplate;
     private final Gson gson = new Gson();
+    private PlatformTransactionManager transactionManager;
+    private ApplicationEventPublisher applicationEvents;
+
+    @Autowired(required = false)
+    void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
+    @Autowired(required = false)
+    void setApplicationEvents(ApplicationEventPublisher applicationEvents) {
+        this.applicationEvents = applicationEvents;
+    }
 
     public boolean isRazorpayReady() {
         return razorpayConfig.isRazorpayEnabled();
@@ -131,11 +151,11 @@ public class PaymentService {
         Order order = orderRepo.lockByOrderReference(orderRef)
                 .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderRef));
 
-        if (order.getPaymentStatus() == PaymentStatus.PAID) {
-            return order;
-        }
-        if (order.getStatus() != OrderStatus.PAYMENT_PENDING) {
-            log.warn("Ignored payment.captured for {} in non-pending status {}", orderRef, order.getStatus());
+        if (order.getPaymentStatus() == PaymentStatus.PAID
+                || order.getPaymentStatus() == PaymentStatus.REFUNDED
+                || order.getStatus() != OrderStatus.PAYMENT_PENDING) {
+            log.warn("Ignored payment.captured for {} in status {} payment {}",
+                    orderRef, order.getStatus(), order.getPaymentStatus());
             return order;
         }
 
@@ -145,22 +165,30 @@ public class PaymentService {
                     "Captured amount " + amountPaise + " paise does not match order total " + expectedPaise + " paise");
         }
 
+        PaymentTransaction txn = txnRepo.findByGatewayOrderId(gatewayOrderId)
+                .or(() -> txnRepo.findTopByOrderReferenceOrderByIdDesc(orderRef))
+                .orElse(null);
+        if (txn != null && (txn.getStatus() == TxnStatus.REFUNDED || txn.getStatus() == TxnStatus.CAPTURED)) {
+            log.warn("Ignored payment.captured for {} transaction on {}", txn.getStatus(), orderRef);
+            return order;
+        }
+
         order.setPaymentTransactionId(gatewayPaymentId);
         inventoryService.confirmOrder(order.getOrderReference());
         order.setPaymentStatus(PaymentStatus.PAID);
         order.setStatus(OrderStatus.PLACED);
         Order saved = orderRepo.save(order);
 
-        PaymentTransaction txn = txnRepo.findByGatewayOrderId(gatewayOrderId)
-                .or(() -> txnRepo.findTopByOrderReferenceOrderByIdDesc(orderRef))
-                .orElseGet(() -> PaymentTransaction.builder()
-                        .orderId(saved.getId())
-                        .orderReference(orderRef)
-                        .provider("RAZORPAY")
-                        .gatewayOrderId(gatewayOrderId)
-                        .amountPaise(expectedPaise)
-                        .currency("INR")
-                        .build());
+        if (txn == null) {
+            txn = PaymentTransaction.builder()
+                    .orderId(saved.getId())
+                    .orderReference(orderRef)
+                    .provider("RAZORPAY")
+                    .gatewayOrderId(gatewayOrderId)
+                    .amountPaise(expectedPaise)
+                    .currency("INR")
+                    .build();
+        }
         txn.setGatewayPaymentId(gatewayPaymentId);
         txn.setStatus(TxnStatus.CAPTURED);
         if (method != null && !method.isBlank()) {
@@ -169,6 +197,9 @@ public class PaymentService {
         txnRepo.save(txn);
 
         eventPublisher.publishOrderUpdate(saved);
+        if (applicationEvents != null) {
+            applicationEvents.publishEvent(new OrderConfirmedEmailEvent(saved.getOrderReference()));
+        }
         return saved;
     }
 
@@ -249,12 +280,26 @@ public class PaymentService {
         String errDesc = getString(payment, "error_description");
 
         txnRepo.findByGatewayOrderId(gatewayOrderId).ifPresent(txn -> {
+            if (txn.getStatus() == TxnStatus.CAPTURED
+                    || txn.getStatus() == TxnStatus.REFUNDED
+                    || txn.getStatus() == TxnStatus.AUTHORIZED) {
+                log.info("Ignoring late payment.failed for {} already {}", txn.getOrderReference(), txn.getStatus());
+                return;
+            }
+            Order order = orderRepo.findByOrderReference(txn.getOrderReference()).orElse(null);
+            if (order != null && (order.getPaymentStatus() == PaymentStatus.PAID
+                    || order.getPaymentStatus() == PaymentStatus.REFUNDED
+                    || order.getStatus() != OrderStatus.PAYMENT_PENDING)) {
+                log.info("Ignoring late payment.failed for order {} in status {} payment {}",
+                        order.getOrderReference(), order.getStatus(), order.getPaymentStatus());
+                return;
+            }
             txn.setGatewayPaymentId(paymentId);
             txn.setStatus(TxnStatus.FAILED);
             txn.setFailureReason(errDesc);
             txnRepo.save(txn);
+            log.info("Recorded failed Razorpay payment {} for gateway order {}", paymentId, gatewayOrderId);
         });
-        log.info("Recorded failed Razorpay payment {} for gateway order {}", paymentId, gatewayOrderId);
     }
 
     private void processRefundWebhook(JsonObject root, RefundStatus newStatus) {
@@ -269,27 +314,34 @@ public class PaymentService {
                     .flatMap(t -> refundRepo.findByOrderReferenceOrderByIdDesc(t.getOrderReference()).stream().findFirst());
         }
         found.ifPresent(pr -> {
+            if (pr.getStatus() == RefundStatus.PROCESSED && newStatus != RefundStatus.PROCESSED) {
+                log.info("Ignoring late {} for refund {} already PROCESSED", newStatus, pr.getId());
+                return;
+            }
+            if (pr.getStatus() == newStatus) {
+                return;
+            }
+            Order existing = orderRepo.findByOrderReference(pr.getOrderReference()).orElse(null);
+            if (existing != null && existing.getPaymentStatus() == PaymentStatus.REFUNDED
+                    && newStatus != RefundStatus.PROCESSED) {
+                log.info("Ignoring {} that would move refunded order {}", newStatus, pr.getOrderReference());
+                return;
+            }
             pr.setGatewayRefundId(refundId);
             pr.setStatus(newStatus);
             refundRepo.save(pr);
             if (newStatus == RefundStatus.PROCESSED) {
-                orderRepo.findByOrderReference(pr.getOrderReference()).ifPresent(o -> {
-                    o.setPaymentStatus(PaymentStatus.REFUNDED);
-                    o.setRefundedAmount(BigDecimal.valueOf(pr.getAmountPaise())
-                            .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP));
-                    orderRepo.save(o);
-                    eventPublisher.publishOrderUpdate(o);
-                });
+                applyProcessedRefund(pr);
             }
         });
     }
 
     /**
-     * Initiates an idempotent Razorpay refund for a captured online payment on cancellation.
-     * Safe to call in dev without Razorpay keys (records PENDING refund without crashing).
+     * Persists a PENDING full-cancellation refund inside the caller's short transaction.
+     * Does not call Razorpay. Returns null for COD, non-PAID orders, synthetic payment
+     * references, and real ONLINE orders that have no captured gateway payment id yet.
      */
-    @Transactional
-    public PaymentRefund initiateRefundForOrder(Order order, String reason) {
+    public PaymentRefund stageRefundForOrder(Order order, String reason) {
         if (order.getPaymentMethod() != Order.PaymentMethod.ONLINE
                 || order.getPaymentStatus() != PaymentStatus.PAID) {
             return null;
@@ -297,23 +349,58 @@ public class PaymentService {
         Optional<PaymentTransaction> txnOpt = txnRepo.findTopByOrderReferenceOrderByIdDesc(order.getOrderReference());
         String gatewayPaymentId = txnOpt.map(PaymentTransaction::getGatewayPaymentId)
                 .orElse(order.getPaymentTransactionId());
-        if (gatewayPaymentId == null || gatewayPaymentId.isBlank()) {
+        if (!isRealGatewayPaymentId(gatewayPaymentId)) {
+            return null;
+        }
+        BigDecimal total = order.getTotalAmount() != null ? order.getTotalAmount() : BigDecimal.ZERO;
+        if (total.signum() <= 0) {
             return null;
         }
 
-        String idempKey = ("rfnd_" + order.getOrderReference() + "_" + Math.abs(gatewayPaymentId.hashCode()))
-                .replaceAll("[^A-Za-z0-9_-]", "_");
-        if (idempKey.length() < 10) {
-            idempKey = idempKey + "_refund";
-        }
-
+        String idempKey = refundIdempotencyKey(order.getOrderReference(), gatewayPaymentId);
         Optional<PaymentRefund> existing = refundRepo.findByIdempotencyKey(idempKey);
         if (existing.isPresent()) {
             return existing.get();
         }
 
-        long amountPaise = toPaise(order.getTotalAmount());
-        PaymentRefund refund = refundRepo.save(PaymentRefund.builder()
+        return refundRepo.save(PaymentRefund.builder()
+                .orderId(order.getId())
+                .orderReference(order.getOrderReference())
+                .paymentTransactionId(txnOpt.map(PaymentTransaction::getId).orElse(null))
+                .gatewayPaymentId(gatewayPaymentId)
+                .idempotencyKey(idempKey)
+                .amountPaise(toPaise(total))
+                .status(RefundStatus.PENDING)
+                .reason(reason != null ? reason : "Order cancelled")
+                .build());
+    }
+
+    /**
+     * Persists a PENDING partial refund (unavailable pick item / support ticket) when the order
+     * was really captured ONLINE via Razorpay. Non-gateway COD/dev bookkeeping is handled by the
+     * caller with its existing order.refundedAmount logic. The deterministic idempotency key
+     * includes the caller's event key so each refund event is staged at most once.
+     */
+    public PaymentRefund stagePartialRefund(Order order, long amountPaise, String eventKey, String reason) {
+        if (amountPaise <= 0
+                || order.getPaymentMethod() != Order.PaymentMethod.ONLINE
+                || order.getPaymentStatus() != PaymentStatus.PAID) {
+            return null;
+        }
+        Optional<PaymentTransaction> txnOpt = txnRepo.findTopByOrderReferenceOrderByIdDesc(order.getOrderReference());
+        String gatewayPaymentId = txnOpt.map(PaymentTransaction::getGatewayPaymentId)
+                .orElse(order.getPaymentTransactionId());
+        if (!isRealGatewayPaymentId(gatewayPaymentId)) {
+            log.info("Partial refund for {} left as non-gateway bookkeeping (gatewayPaymentId={})",
+                    order.getOrderReference(), gatewayPaymentId);
+            return null;
+        }
+        String idempKey = partialRefundIdempotencyKey(order.getOrderReference(), eventKey);
+        Optional<PaymentRefund> existing = refundRepo.findByIdempotencyKey(idempKey);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        return refundRepo.save(PaymentRefund.builder()
                 .orderId(order.getId())
                 .orderReference(order.getOrderReference())
                 .paymentTransactionId(txnOpt.map(PaymentTransaction::getId).orElse(null))
@@ -321,28 +408,180 @@ public class PaymentService {
                 .idempotencyKey(idempKey)
                 .amountPaise(amountPaise)
                 .status(RefundStatus.PENDING)
-                .reason(reason != null ? reason : "Order cancelled")
+                .reason(reason != null && !reason.isBlank() ? reason : "Partial order refund")
                 .build());
+    }
 
-        if (razorpayConfig.isRazorpayEnabled() && gatewayPaymentId.startsWith("pay_")) {
-            try {
-                var result = gatewayClient.createRefund(gatewayPaymentId, amountPaise, idempKey, reason);
-                refund.setGatewayRefundId(result.refundId());
-                refund.setStatus("processed".equalsIgnoreCase(result.status())
-                        ? RefundStatus.PROCESSED : RefundStatus.PENDING);
-                refundRepo.save(refund);
-                txnOpt.ifPresent(t -> {
-                    t.setStatus(TxnStatus.REFUNDED);
-                    txnRepo.save(t);
-                });
-            } catch (Exception ex) {
-                refund.setStatus(RefundStatus.FAILED);
-                refund.setFailureReason(ex.getMessage());
-                refundRepo.save(refund);
-                log.error("Razorpay refund failed for {}: {}", order.getOrderReference(), ex.getMessage());
+    public static String partialRefundIdempotencyKey(String orderReference, String eventKey) {
+        String digest = sha256Hex(orderReference + ":" + (eventKey == null ? "" : eventKey)).substring(0, 24);
+        String orderPart = (orderReference == null ? "order" : orderReference).replaceAll("[^A-Za-z0-9_-]", "_");
+        String key = "rfnd_p_" + orderPart + "_" + digest;
+        return key.length() <= 128 ? key : key.substring(0, 128);
+    }
+
+    private static boolean isRealGatewayPaymentId(String gatewayPaymentId) {
+        return gatewayPaymentId != null
+                && gatewayPaymentId.startsWith("pay_")
+                && !gatewayPaymentId.startsWith("pay_demo_");
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
+        }
+    }
+
+    /**
+     * Calls Razorpay with no transaction held, then writes PROCESSED or FAILED in a new short transaction.
+     * A gateway failure does not roll back the cancellation that already committed.
+     */
+    public PaymentRefund dispatchStagedRefund(Long refundId) {
+        PaymentRefund refund = refundRepo.findById(refundId).orElse(null);
+        if (refund == null || refund.getStatus() != RefundStatus.PENDING) {
+            return refund;
+        }
+        if (!razorpayConfig.isRazorpayEnabled()
+                || refund.getGatewayPaymentId() == null
+                || !refund.getGatewayPaymentId().startsWith("pay_")) {
+            log.info("Refund {} left PENDING. No Razorpay capture id is available for an outbound refund.", refundId);
+            return refund;
+        }
+        try {
+            var result = gatewayClient.createRefund(
+                    refund.getGatewayPaymentId(),
+                    refund.getAmountPaise(),
+                    refund.getIdempotencyKey(),
+                    refund.getReason());
+            return inNewTransaction(() -> markRefundProcessed(refundId, result.refundId(), result.status()));
+        } catch (Exception ex) {
+            log.error("Razorpay refund failed for {}: {}", refund.getOrderReference(), ex.getMessage());
+            return inNewTransaction(() -> markRefundFailed(refundId, ex.getMessage()));
+        }
+    }
+
+    public Optional<PaymentRefund> findRefund(Long refundId) {
+        return refundRepo.findById(refundId);
+    }
+
+    /**
+     * True only when the order has a real captured Razorpay payment id. Demo/synthetic
+     * references (pay_demo_*, blank, local dev ids) are deliberately excluded.
+     */
+    public boolean hasRealGatewayCapture(String orderReference) {
+        if (orderReference == null) {
+            return false;
+        }
+        return txnRepo.findTopByOrderReferenceOrderByIdDesc(orderReference)
+                .map(PaymentTransaction::getGatewayPaymentId)
+                .filter(PaymentService::isRealGatewayPaymentId)
+                .isPresent();
+    }
+
+    public void assertCodSwitchAllowed(String orderReference) {
+        for (PaymentTransaction txn : txnRepo.findByOrderReferenceOrderByIdDesc(orderReference)) {
+            if (txn.getStatus() == TxnStatus.CAPTURED
+                    || txn.getStatus() == TxnStatus.AUTHORIZED
+                    || txn.getStatus() == TxnStatus.REFUNDED) {
+                throw new IllegalStateException(
+                        "Cannot switch to cash on delivery because payment is already " + txn.getStatus());
             }
         }
+    }
+
+    public void abandonCreatedCheckoutTransactions(String orderReference) {
+        for (PaymentTransaction txn : txnRepo.findByOrderReferenceOrderByIdDesc(orderReference)) {
+            if (txn.getStatus() == TxnStatus.CREATED) {
+                txn.setStatus(TxnStatus.FAILED);
+                txn.setFailureReason("Abandoned: customer switched to COD");
+                txnRepo.save(txn);
+            }
+        }
+    }
+
+    private PaymentRefund markRefundProcessed(Long refundId, String gatewayRefundId, String gatewayStatus) {
+        PaymentRefund refund = refundRepo.findById(refundId).orElseThrow();
+        refund.setGatewayRefundId(gatewayRefundId);
+        boolean processed = "processed".equalsIgnoreCase(gatewayStatus);
+        refund.setStatus(processed ? RefundStatus.PROCESSED : RefundStatus.PENDING);
+        refundRepo.save(refund);
+        if (processed) {
+            applyProcessedRefund(refund);
+        }
         return refund;
+    }
+
+    /**
+     * Recomputes cumulative PROCESSED refunds for the order. Partial refunds keep the
+     * transaction CAPTURED and the order PAID until cumulative refunded paise cover the
+     * captured amount; only then are payment_transactions and order marked REFUNDED.
+     */
+    private void applyProcessedRefund(PaymentRefund refund) {
+        String orderRef = refund.getOrderReference();
+        long cumulativeProcessedPaise = refundRepo.findByOrderReferenceOrderByIdDesc(orderRef).stream()
+                .filter(r -> r.getStatus() == RefundStatus.PROCESSED)
+                .mapToLong(r -> r.getAmountPaise() != null ? r.getAmountPaise() : 0L)
+                .sum();
+        orderRepo.findByOrderReference(orderRef).ifPresent(order -> {
+            long capturedPaise = capturedPaiseForOrder(order);
+            boolean fullyRefunded = cumulativeProcessedPaise > 0 && cumulativeProcessedPaise >= capturedPaise;
+            BigDecimal cumulativeInr = BigDecimal.valueOf(cumulativeProcessedPaise)
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+            BigDecimal existing = order.getRefundedAmount() != null ? order.getRefundedAmount() : BigDecimal.ZERO;
+            order.setRefundedAmount(existing.max(cumulativeInr));
+            if (fullyRefunded) {
+                order.setPaymentStatus(PaymentStatus.REFUNDED);
+            }
+            orderRepo.save(order);
+            if (fullyRefunded) {
+                PaymentTransaction txn = refund.getPaymentTransactionId() != null
+                        ? txnRepo.findById(refund.getPaymentTransactionId()).orElse(null)
+                        : null;
+                if (txn == null) {
+                    txn = txnRepo.findTopByOrderReferenceOrderByIdDesc(orderRef).orElse(null);
+                }
+                if (txn != null && txn.getStatus() != TxnStatus.REFUNDED) {
+                    txn.setStatus(TxnStatus.REFUNDED);
+                    txnRepo.save(txn);
+                }
+            }
+            eventPublisher.publishOrderUpdate(order);
+        });
+    }
+
+    private long capturedPaiseForOrder(Order order) {
+        return txnRepo.findTopByOrderReferenceOrderByIdDesc(order.getOrderReference())
+                .map(PaymentTransaction::getAmountPaise)
+                .filter(amount -> amount != null && amount > 0)
+                .orElseGet(() -> {
+                    BigDecimal total = order.getTotalAmount() != null ? order.getTotalAmount() : BigDecimal.ZERO;
+                    BigDecimal refunded = order.getRefundedAmount() != null ? order.getRefundedAmount() : BigDecimal.ZERO;
+                    return toPaise(total.add(refunded));
+                });
+    }
+
+    private PaymentRefund markRefundFailed(Long refundId, String failure) {
+        PaymentRefund refund = refundRepo.findById(refundId).orElseThrow();
+        refund.setStatus(RefundStatus.FAILED);
+        refund.setFailureReason(failure);
+        return refundRepo.save(refund);
+    }
+
+    private <T> T inNewTransaction(java.util.function.Supplier<T> work) {
+        if (transactionManager == null) {
+            return work.get();
+        }
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template.execute(status -> work.get());
+    }
+
+    private static String refundIdempotencyKey(String orderReference, String gatewayPaymentId) {
+        String idempKey = ("rfnd_" + orderReference + "_" + Math.abs(gatewayPaymentId.hashCode()))
+                .replaceAll("[^A-Za-z0-9_-]", "_");
+        return idempKey.length() < 10 ? idempKey + "_refund" : idempKey;
     }
 
     public List<PaymentSummaryDto> getPaymentSummaries(List<String> orderRefs) {

@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.flyck.auth.security.AuthRateLimiter;
 import com.flyck.payment.service.PaymentService;
 import com.flyck.payment.service.PaymentService.WebhookOutcome;
 
@@ -24,12 +25,15 @@ import lombok.RequiredArgsConstructor;
 public class RazorpayWebhookController {
 
     private final PaymentService paymentService;
+    private final AuthRateLimiter authRateLimiter;
 
     @PostMapping
     public ResponseEntity<Map<String, String>> receiveWebhook(
             @RequestHeader(value = "X-Razorpay-Signature", required = false) String signature,
             @RequestHeader(value = "x-razorpay-event-id", required = false) String eventId,
             @RequestBody byte[] rawBody) {
+        authRateLimiter.enforce("razorpay-webhook", "razorpay", 300, 60,
+                "Too many Razorpay webhook deliveries. Retry shortly.");
         WebhookOutcome outcome = paymentService.handleRawWebhook(eventId, signature, rawBody);
         return ResponseEntity.status(outcome.statusCode())
                 .body(Map.of("status", outcome.status(), "message", outcome.message()));

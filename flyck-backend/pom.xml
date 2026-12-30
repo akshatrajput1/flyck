@@ -72,6 +72,17 @@
             <artifactId>gson</artifactId>
         </dependency>
 
+        <!-- Mail + GST invoices. Versions come from the Boot 4.2 BOM (Java 21). Mail auto-config is excluded; Flyck builds the sender only when SMTP_HOST is set. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>3.0.5</version>
+        </dependency>
+
         <!-- Real-Time WebSocket STOMP -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

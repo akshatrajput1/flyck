@@ -13,6 +13,8 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -31,6 +33,8 @@ import com.flyck.order.dto.CustomerOrderResponse;
 import com.flyck.order.dto.PaymentWebhookRequest;
 import com.flyck.order.entity.Order;
 import com.flyck.order.repository.OrderRepository;
+import com.flyck.auth.security.AuthRateLimiter;
+import com.flyck.order.service.GstInvoiceService;
 import com.flyck.order.service.OrderService;
 import com.flyck.payment.dto.PaymentDtos.OnlinePaymentInitResponse;
 import com.flyck.payment.dto.PaymentDtos.PaymentSummaryDto;
@@ -64,6 +68,12 @@ public class OrderController {
 
     @Value("${flyck.payment.webhook-max-skew-seconds:300}")
     private long webhookMaxSkewSeconds = 300;
+
+    @Autowired(required = false)
+    private AuthRateLimiter authRateLimiter;
+
+    @Autowired(required = false)
+    private GstInvoiceService gstInvoiceService;
 
     public OrderController(
             OrderService orderService,
@@ -103,6 +113,10 @@ public class OrderController {
             @RequestAttribute("userId") Long customerId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody CheckoutRequest req) {
+        if (authRateLimiter != null) {
+            authRateLimiter.enforce("checkout", "user:" + customerId, 30, 60,
+                    "Too many checkout attempts. Please wait and try again.");
+        }
         return ResponseEntity.ok(CustomerOrderResponse.from(orderService.checkout(customerId, req, idempotencyKey)));
     }
 
@@ -113,6 +127,10 @@ public class OrderController {
             @RequestHeader(value = "X-Webhook-Secret", required = false) String providedSecret,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody byte[] rawBody) {
+        if (authRateLimiter != null) {
+            authRateLimiter.enforce("payment-webhook", "legacy", 300, 60,
+                    "Too many payment webhook deliveries. Retry shortly.");
+        }
         if (webhookSecret == null || webhookSecret.isBlank()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "Webhook verification not configured"));
@@ -199,6 +217,28 @@ public class OrderController {
                 .map(Order::getOrderReference)
                 .toList();
         return paymentService.getPaymentSummaries(refs);
+    }
+
+    @PostMapping("/{orderRef}/switch-to-cod")
+    public ResponseEntity<CustomerOrderResponse> switchToCod(
+            @PathVariable String orderRef,
+            @RequestAttribute("userId") Long customerId) {
+        return ResponseEntity.ok(CustomerOrderResponse.from(orderService.switchToCod(orderRef, customerId)));
+    }
+
+    @GetMapping(value = "/{orderRef}/invoice.pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> downloadInvoice(
+            @PathVariable String orderRef,
+            @RequestAttribute("userId") Long userId,
+            @RequestAttribute("role") String role) {
+        if (gstInvoiceService == null) {
+            throw new IllegalStateException("Invoice rendering is not available");
+        }
+        byte[] pdf = gstInvoiceService.renderDeliveredInvoice(orderRef, userId, role);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"Flyck-" + orderRef + ".pdf\"")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(pdf);
     }
 
     @PostMapping("/{orderRef}/cancel")

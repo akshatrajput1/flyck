@@ -13,8 +13,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.flyck.auth.dto.ForgotPasswordRequest;
 import com.flyck.auth.dto.LoginRequest;
 import com.flyck.auth.dto.RegisterRequest;
+import com.flyck.auth.dto.ResetPasswordRequest;
 import com.flyck.auth.security.AuthRateLimiter;
 import com.flyck.auth.security.JwtService;
 import com.flyck.auth.service.AuthService;
@@ -82,6 +84,36 @@ public class AuthController {
                     .body(tokens.response());
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Invalid credentials"));
+        }
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<?> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest req,
+            HttpServletRequest httpReq) {
+        String key = "forgot-password:" + resolveClientIp(httpReq) + ":"
+                + req.email().trim().toLowerCase();
+        rateLimiter.enforce("forgot-password", key, 5, 900,
+                "Too many password reset requests. Please try again later.");
+        authService.requestPasswordReset(req.email());
+        // Always generic: never confirms whether the email belongs to an account and never returns a token.
+        return ResponseEntity.ok(Map.of(
+                "message", "If an account exists for that email, password reset instructions have been sent."));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<?> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest req,
+            HttpServletRequest httpReq) {
+        String key = "reset-password:" + resolveClientIp(httpReq);
+        rateLimiter.enforce("reset-password", key, 10, 900,
+                "Too many password reset attempts. Please try again later.");
+        try {
+            authService.resetPassword(req.token(), req.newPassword());
+            return ResponseEntity.ok(Map.of(
+                    "message", "Password has been reset. Please sign in with your new password."));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
     }
 

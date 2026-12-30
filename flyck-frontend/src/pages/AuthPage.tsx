@@ -11,7 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { getErrorMessage } from "../api/client";
+import { apiFetch, getErrorMessage } from "../api/client";
 import type { UserRole } from "../types/flyck";
 import SlidingTabs from "../components/ui/SlidingTabs";
 import CheckmarkDraw from "../components/ui/CheckmarkDraw";
@@ -60,14 +60,24 @@ const DEMO_ACCOUNTS: DemoAccount[] = DEMO_ENABLED
     ]
   : [];
 
-type AuthMode = "SIGN_IN" | "SIGN_UP";
+type AuthMode = "SIGN_IN" | "SIGN_UP" | "FORGOT" | "RESET";
+
+function readResetTokenFromUrl(): string {
+  if (typeof window === "undefined") return "";
+  return (new URLSearchParams(window.location.search).get("token") ?? "").trim();
+}
 
 export default function AuthPage() {
   const { login, register } = useAuth();
-  const [mode, setMode] = useState<AuthMode>("SIGN_IN");
+  const initialResetToken = readResetTokenFromUrl();
+  const [mode, setMode] = useState<AuthMode>(initialResetToken ? "RESET" : "SIGN_IN");
   const [direction, setDirection] = useState<"forward" | "backward">("forward");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [resetToken, setResetToken] = useState(initialResetToken);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [activeEmail, setActiveEmail] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -80,6 +90,9 @@ export default function AuthPage() {
   });
 
   const isRegister = mode === "SIGN_UP";
+  const isForgot = mode === "FORGOT";
+  const isReset = mode === "RESET";
+  const isSignIn = mode === "SIGN_IN";
 
   const pwChecks = [
     { key: "len", label: "At least 8 characters", met: form.password.length >= 8 },
@@ -99,6 +112,7 @@ export default function AuthPage() {
     setDirection(next === "SIGN_UP" ? "forward" : "backward");
     setMode(next);
     setError("");
+    setNotice("");
   };
 
   const handleQuickLogin = async (email: string) => {
@@ -120,6 +134,66 @@ export default function AuthPage() {
     e.preventDefault();
     if (activeEmail || submitting) return;
     setError("");
+    setNotice("");
+    if (isForgot) {
+      if (!form.email.trim()) {
+        setError("Enter your account email");
+        return;
+      }
+      setSubmitting(true);
+      try {
+        const res = await apiFetch<{ message?: string }>("/auth/forgot-password", {
+          method: "POST",
+          body: JSON.stringify({ email: form.email.trim() }),
+        });
+        setNotice(
+          res?.message ||
+            "If an account exists for that email, password reset instructions have been sent.",
+        );
+        setSubmitting(false);
+        setMode("SIGN_IN");
+      } catch (err: unknown) {
+        setError(getErrorMessage(err));
+        setSubmitting(false);
+      }
+      return;
+    }
+    if (isReset) {
+      if (!resetToken) {
+        setError("This password reset link is missing its token. Request a new link.");
+        return;
+      }
+      if (newPassword.length < 8) {
+        setError("Password must be at least 8 characters");
+        return;
+      }
+      if (newPassword !== confirmNewPassword) {
+        setError("Passwords do not match");
+        return;
+      }
+      setSubmitting(true);
+      try {
+        const res = await apiFetch<{ message?: string }>("/auth/reset-password", {
+          method: "POST",
+          body: JSON.stringify({ token: resetToken, newPassword }),
+        });
+        setResetToken("");
+        setNewPassword("");
+        setConfirmNewPassword("");
+        if (typeof window !== "undefined") {
+          window.history.replaceState({}, "", window.location.pathname);
+        }
+        setNotice(
+          res?.message || "Password has been reset. Please sign in with your new password.",
+        );
+        setMode("SIGN_IN");
+        setSubmitting(false);
+      } catch (err: unknown) {
+        setError(getErrorMessage(err));
+        setSubmitting(false);
+      }
+      return;
+    }
     if (isRegister) {
       if (form.password.length < 8) {
         setError("Password must be at least 8 characters");
@@ -214,24 +288,36 @@ export default function AuthPage() {
         {/* Right: Sliding Sign-In / Sign-Up Form with Live Validation */}
         <section className="apple-card rounded-[24px] p-6 sm:p-8 flex flex-col justify-center gap-6 overflow-hidden">
           <div className="space-y-4">
-            <SlidingTabs<AuthMode>
-              ariaLabel="Authentication mode"
-              activeId={mode}
-              onChange={handleModeChange}
-              fullWidth={true}
-              items={[
-                { id: "SIGN_IN", label: "Sign in" },
-                { id: "SIGN_UP", label: "Create account" },
-              ]}
-            />
+            {(isSignIn || isRegister) && (
+              <SlidingTabs<AuthMode>
+                ariaLabel="Authentication mode"
+                activeId={mode}
+                onChange={handleModeChange}
+                fullWidth={true}
+                items={[
+                  { id: "SIGN_IN", label: "Sign in" },
+                  { id: "SIGN_UP", label: "Create account" },
+                ]}
+              />
+            )}
             <div className="space-y-1">
               <h2 className="font-display text-2xl font-bold text-[var(--ink-primary)]">
-                {isRegister ? "Create an account" : "Welcome back"}
+                {isRegister
+                  ? "Create an account"
+                  : isForgot
+                    ? "Forgot your password?"
+                    : isReset
+                      ? "Choose a new password"
+                      : "Welcome back"}
               </h2>
               <p className="text-sm text-[var(--ink-secondary)]">
                 {isRegister
                   ? "Shop from your nearest dark store."
-                  : "Use your email or phone number to continue."}
+                  : isForgot
+                    ? "Enter your account email and we will send reset instructions if it exists."
+                    : isReset
+                      ? "Your reset link is single use and expires in 30 minutes."
+                      : "Use your email or phone number to continue."}
               </p>
             </div>
           </div>
@@ -242,6 +328,15 @@ export default function AuthPage() {
               className="p-3 rounded-[12px] bg-[var(--status-danger-soft)] text-[var(--status-danger)] text-xs font-medium"
             >
               {error}
+            </div>
+          )}
+
+          {notice && (
+            <div
+              role="status"
+              className="p-3 rounded-[12px] bg-[var(--status-success-soft)] text-[var(--status-success)] text-xs font-medium"
+            >
+              {notice}
             </div>
           )}
 
@@ -290,55 +385,126 @@ export default function AuthPage() {
               </>
             )}
 
-            <div>
-              <label
-                htmlFor="auth-email"
-                className="block text-xs font-medium text-[var(--ink-secondary)] mb-1"
-              >
-                {isRegister ? "Email address" : "Email or phone"}
-              </label>
-              <input
-                id="auth-email"
-                required
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                placeholder="name@example.com"
-                className="input-field w-full h-11 px-3 rounded-[12px] text-sm"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="auth-password"
-                className="block text-xs font-medium text-[var(--ink-secondary)] mb-1"
-              >
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="auth-password"
-                  type={showPassword ? "text" : "password"}
-                  required
-                  minLength={isRegister ? 8 : 1}
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  className="input-field w-full h-11 pl-3 pr-11 rounded-[12px] text-sm"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="btn-tactile absolute right-1 top-1 w-9 h-9 rounded-[8px] flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+            {!isReset && (
+              <div>
+                <label
+                  htmlFor="auth-email"
+                  className="block text-xs font-medium text-[var(--ink-secondary)] mb-1"
                 >
-                  <MorphIcon
-                    active={showPassword}
-                    size={16}
-                    iconA={<Eye className="w-4 h-4" />}
-                    iconB={<EyeOff className="w-4 h-4" />}
-                  />
-                </button>
+                  {isForgot ? "Account email" : isRegister ? "Email address" : "Email or phone"}
+                </label>
+                <input
+                  id="auth-email"
+                  type={isForgot ? "email" : "text"}
+                  required
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="name@example.com"
+                  className="input-field w-full h-11 px-3 rounded-[12px] text-sm"
+                />
               </div>
-            </div>
+            )}
+
+            {!isForgot && !isReset && (
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label
+                    htmlFor="auth-password"
+                    className="block text-xs font-medium text-[var(--ink-secondary)]"
+                  >
+                    Password
+                  </label>
+                  {isSignIn && (
+                    <button
+                      type="button"
+                      onClick={() => handleModeChange("FORGOT")}
+                      className="text-[11px] font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <input
+                    id="auth-password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    minLength={isRegister ? 8 : 1}
+                    value={form.password}
+                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    className="input-field w-full h-11 pl-3 pr-11 rounded-[12px] text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="btn-tactile absolute right-1 top-1 w-9 h-9 rounded-[8px] flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                  >
+                    <MorphIcon
+                      active={showPassword}
+                      size={16}
+                      iconA={<Eye className="w-4 h-4" />}
+                      iconB={<EyeOff className="w-4 h-4" />}
+                    />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {isReset && (
+              <>
+                <div>
+                  <label
+                    htmlFor="auth-new-password"
+                    className="block text-xs font-medium text-[var(--ink-secondary)] mb-1"
+                  >
+                    New password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="auth-new-password"
+                      type={showPassword ? "text" : "password"}
+                      required
+                      minLength={8}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="At least 8 characters"
+                      className="input-field w-full h-11 pl-3 pr-11 rounded-[12px] text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="btn-tactile absolute right-1 top-1 w-9 h-9 rounded-[8px] flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                    >
+                      <MorphIcon
+                        active={showPassword}
+                        size={16}
+                        iconA={<Eye className="w-4 h-4" />}
+                        iconB={<EyeOff className="w-4 h-4" />}
+                      />
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="auth-new-confirm"
+                    className="block text-xs font-medium text-[var(--ink-secondary)] mb-1"
+                  >
+                    Confirm new password
+                  </label>
+                  <input
+                    id="auth-new-confirm"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    minLength={8}
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    className="input-field w-full h-11 px-3 rounded-[12px] text-sm"
+                  />
+                </div>
+              </>
+            )}
 
             {isRegister && (
               <>
@@ -396,10 +562,24 @@ export default function AuthPage() {
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               {submitting
                 ? "Please wait…"
-                : isRegister
-                  ? "Create account"
-                  : "Continue"}
+                : isForgot
+                  ? "Send reset link"
+                  : isReset
+                    ? "Reset password"
+                    : isRegister
+                      ? "Create account"
+                      : "Continue"}
             </button>
+
+            {(isForgot || isReset) && (
+              <button
+                type="button"
+                onClick={() => handleModeChange("SIGN_IN")}
+                className="w-full h-10 rounded-full bg-[var(--surface-3)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center cursor-pointer"
+              >
+                Back to sign in
+              </button>
+            )}
           </form>
         </section>
       </div>

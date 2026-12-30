@@ -24,12 +24,20 @@ import org.springframework.data.geo.GeoResults;
 import org.springframework.data.geo.Metrics;
 import org.springframework.data.geo.Point;
 import org.springframework.data.redis.connection.RedisGeoCommands;
+import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.core.env.Profiles;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.flyck.auth.entity.RiderProfile;
+import com.flyck.auth.entity.User;
+import com.flyck.auth.repository.UserRepository;
+import com.flyck.auth.security.AuthRateLimiter;
+import com.flyck.auth.security.AuthRateLimiter.Decision;
 import com.flyck.auth.repository.RiderProfileRepository;
 import com.flyck.cart.dto.BillPreviewDto;
 import com.flyck.cart.dto.CartQuote;
@@ -43,7 +51,10 @@ import com.flyck.catalog.repository.ProductRepository;
 import com.flyck.inventory.dto.ReserveRequest;
 import com.flyck.inventory.entity.InventoryBatch;
 import com.flyck.inventory.repository.InventoryBatchRepository;
+import com.flyck.common.exception.RateLimitExceededException;
+import com.flyck.common.tx.AfterCommit;
 import com.flyck.inventory.service.InventoryService;
+import com.flyck.notification.FlyckMailService;
 import com.flyck.order.dto.CheckoutRequest;
 import com.flyck.order.dto.PaymentWebhookRequest;
 import com.flyck.order.dto.PickerManifestDto;
@@ -57,7 +68,9 @@ import com.flyck.order.entity.OrderItem.PickItemStatus;
 import com.flyck.order.entity.ProcessedWebhookEvent;
 import com.flyck.order.repository.OrderRepository;
 import com.flyck.order.repository.ProcessedWebhookEventRepository;
+import com.flyck.payment.entity.PaymentRefund;
 import com.flyck.payment.service.PaymentService;
+import com.flyck.sharedcart.SharedCartCheckoutGuard;
 import com.flyck.realtime.service.OrderEventPublisher;
 import com.flyck.storage.MediaStorageService;
 import com.flyck.store.dto.StoreCatalogItemDto;
@@ -95,6 +108,11 @@ public class OrderService {
     private final MediaStorageService mediaStorageService;
     private final PaymentService paymentService;
     private final StringRedisTemplate redisTemplate;
+    private final Environment environment;
+    private final AuthRateLimiter authRateLimiter;
+    private final TransactionTemplate requiresNewTransactionTemplate;
+    private final UserRepository userRepository;
+    private final FlyckMailService flyckMailService;
 
     @Transactional
     public Order checkout(Long customerId, CheckoutRequest req) {
@@ -287,12 +305,14 @@ public class OrderService {
 
         if (savedOrder.getStatus() == OrderStatus.PLACED) {
             eventPublisher.publishOrderUpdate(savedOrder);
+            AfterCommit.run(() -> emailOrderConfirmed(savedOrder));
         }
         return savedOrder;
     }
 
     @Transactional
     public Order checkoutFromSharedCartQuote(Long hostCustomerId, CartQuote lockedQuote, CheckoutRequest req) {
+        SharedCartCheckoutGuard.rejectSyntheticPaidCheckoutInProd(environment);
         Long storeId = lockedQuote.storeId();
         DarkStore store = storeRepo.findById(storeId)
                 .orElseThrow(() -> new IllegalArgumentException("Dark store not found"));
@@ -363,50 +383,156 @@ public class OrderService {
         Order savedOrder = orderRepo.save(order);
         pricingEngineService.releaseQuoteLocks(lockedQuote);
         eventPublisher.publishOrderUpdate(savedOrder);
+        AfterCommit.run(() -> emailOrderConfirmed(savedOrder));
         return savedOrder;
     }
 
-    @Transactional
     public Order cancelOrderByCustomer(String orderRef, Long customerId, String reason) {
-        Order order = orderRepo.lockByOrderReference(orderRef)
-                .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderRef));
-        if (!order.getCustomerId().equals(customerId)) {
-            throw new IllegalStateException("Order does not belong to you");
-        }
-        if (order.getStatus() != OrderStatus.PAYMENT_PENDING && order.getStatus() != OrderStatus.PLACED) {
-            throw new IllegalStateException("Order cannot be cancelled once picking has started (" + order.getStatus() + ")");
-        }
-
         String cancelReason = (reason != null && !reason.isBlank()) ? reason : "Cancelled by customer";
-        return cancelOrderUnified(orderRef, cancelReason);
+        return cancelOrderUnified(orderRef, cancelReason, customerId, true);
     }
 
     /**
-     * Single transactional cancellation & refund path used by Customer API, Admin,
-     * Support Agent, and Payment Reconciliation Sweeper.
+     * Cancels an order in a short transaction, then calls Razorpay only after that transaction commits.
      */
-    @Transactional
     public Order cancelOrderUnified(String orderRef, String reason) {
+        return cancelOrderUnified(orderRef, reason, null, false);
+    }
+
+    private Order cancelOrderUnified(String orderRef, String reason, Long customerId, boolean customerCancel) {
+        Long refundId = requiresNewTransactionTemplate.execute(status -> {
+            Order order = orderRepo.lockByOrderReference(orderRef)
+                    .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderRef));
+            if (customerId != null && !order.getCustomerId().equals(customerId)) {
+                throw new AccessDeniedException("Order does not belong to you");
+            }
+            if (order.getStatus() == OrderStatus.CANCELLED) {
+                return null;
+            }
+            if (customerCancel
+                    && order.getStatus() != OrderStatus.PAYMENT_PENDING
+                    && order.getStatus() != OrderStatus.PLACED) {
+                throw new IllegalStateException(
+                        "Order cannot be cancelled once picking has started (" + order.getStatus() + ")");
+            }
+            return applyCancellation(order, reason);
+        });
+        dispatchRefundQuietly(refundId);
+        return orderRepo.findByOrderReference(orderRef)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderRef));
+    }
+
+    public Order switchToCod(String orderRef, Long customerId) {
+        try {
+            Order switched = requiresNewTransactionTemplate.execute(status -> {
+                Order order = orderRepo.lockByOrderReference(orderRef)
+                        .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderRef));
+                if (!order.getCustomerId().equals(customerId)) {
+                    throw new AccessDeniedException("Order does not belong to you");
+                }
+                if (order.getStatus() != OrderStatus.PAYMENT_PENDING) {
+                    throw new IllegalStateException(
+                            "Only a payment-pending order can switch to cash on delivery. Current status: " + order.getStatus());
+                }
+                paymentService.assertCodSwitchAllowed(orderRef);
+                if (!inventoryService.hasUnexpiredCheckoutHold(orderRef)) {
+                    throw new CheckoutHoldExpiredException(orderRef);
+                }
+                inventoryService.confirmOrder(orderRef);
+                paymentService.abandonCreatedCheckoutTransactions(orderRef);
+                order.setPaymentMethod(PaymentMethod.COD);
+                order.setStatus(OrderStatus.PLACED);
+                Order saved = orderRepo.save(order);
+                eventPublisher.publishOrderUpdate(saved);
+                return saved;
+            });
+            emailOrderConfirmed(switched);
+            return switched;
+        } catch (CheckoutHoldExpiredException ex) {
+            cancelOrderUnified(orderRef, "Checkout hold expired before switching to cash on delivery");
+            throw new IllegalStateException(
+                    "Checkout hold expired. The pending order was cancelled and reserved stock was released. Place a new order.");
+        }
+    }
+
+    /**
+     * Re-reads the order under a lock. A switch to COD that already committed is left alone.
+     * Captured gateway payments are confirmed only while the order is still PAYMENT_PENDING.
+     */
+    public void resolveStalePaymentPending(
+            String orderRef,
+            boolean capturedAtGateway,
+            String gatewayOrderId,
+            String gatewayPaymentId,
+            long amountPaise,
+            String method) {
+        Long refundId = requiresNewTransactionTemplate.execute(status -> {
+            Order order = orderRepo.lockByOrderReference(orderRef)
+                    .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderRef));
+            if (order.getStatus() != OrderStatus.PAYMENT_PENDING) {
+                log.info("Reconciliation left {} unchanged because status is {}", orderRef, order.getStatus());
+                return null;
+            }
+            if (capturedAtGateway) {
+                paymentService.confirmCapturedPayment(
+                        orderRef, gatewayOrderId, gatewayPaymentId, amountPaise, method);
+                return null;
+            }
+            return applyCancellation(order, "Unpaid order expired after 5-minute checkout window");
+        });
+        dispatchRefundQuietly(refundId);
+    }
+
+    @Transactional
+    public Order regenerateDeliveryOtp(String orderRef, Long actorId, boolean admin) {
         Order order = orderRepo.lockByOrderReference(orderRef)
                 .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderRef));
-        if (order.getStatus() == OrderStatus.CANCELLED) {
-            return order;
+        if (!admin && (order.getRiderId() == null || !order.getRiderId().equals(actorId))) {
+            throw new AccessDeniedException("Only the assigned rider or an admin can regenerate the delivery OTP");
         }
+        if (order.getStatus() != OrderStatus.PACKED && order.getStatus() != OrderStatus.OUT_FOR_DELIVERY) {
+            throw new IllegalStateException("OTP can only be regenerated while the order is packed or out for delivery");
+        }
+        String otp = String.format("%04d", OTP_RANDOM.nextInt(10_000));
+        order.setDeliveryOtp(otp);
+        order.setOtpFailedAttempts(0);
+        order.setOtpLockedUntil(null);
+        authRateLimiter.clearDeliveryOtp(orderRef);
+        Order saved = orderRepo.save(order);
+        AfterCommit.run(() -> emailDeliveryOtp(saved));
+        return saved;
+    }
+
+    private Long applyCancellation(Order order, String reason) {
         String cancelReason = (reason != null && !reason.isBlank()) ? reason : "Order cancelled";
         if (order.getStatus() == OrderStatus.PAYMENT_PENDING) {
-            inventoryService.releaseOrderReservations(orderRef, cancelReason);
+            inventoryService.releaseOrderReservations(order.getOrderReference(), cancelReason);
         } else {
-            inventoryService.restockCancelledConfirmedOrder(orderRef, cancelReason);
+            inventoryService.restockCancelledConfirmedOrder(order.getOrderReference(), cancelReason);
         }
 
+        Long refundId = null;
         if (order.getPaymentStatus() == PaymentStatus.PAID) {
-            var refund = paymentService.initiateRefundForOrder(order, cancelReason);
-            if (refund != null && refund.getStatus() == com.flyck.payment.entity.PaymentRefund.RefundStatus.PROCESSED) {
+            PaymentRefund refund = paymentService.stageRefundForOrder(order, cancelReason);
+            if (refund != null && refund.getId() != null
+                    && refund.getStatus() == PaymentRefund.RefundStatus.PENDING) {
+                refundId = refund.getId();
+            } else if (refund != null && refund.getStatus() == PaymentRefund.RefundStatus.PROCESSED) {
+                // Only an already-processed gateway refund may mark the order REFUNDED here.
                 order.setPaymentStatus(PaymentStatus.REFUNDED);
                 order.setRefundedAmount(order.getTotalAmount());
-            } else if (refund == null) {
+            } else if (isSyntheticDevOrDemoOrder(order.getOrderReference())) {
+                // Local demo/synthetic flows have no real gateway capture; keep their fake-refund
+                // bookkeeping strictly in non-production and only for SPLIT-/DEMO- references.
                 order.setPaymentStatus(PaymentStatus.REFUNDED);
                 order.setRefundedAmount(order.getTotalAmount());
+                log.info("Synthetic dev/demo order {} marked refunded locally (no gateway capture)",
+                        order.getOrderReference());
+            } else {
+                // Never fake a REFUNDED state for a real online payment that has no gateway
+                // refund id/capture. Leave it PAID and make the manual follow-up conspicuous.
+                log.error("Manual refund required for cancelled order {}: payment stays PAID because no gateway refund could be staged",
+                        order.getOrderReference());
             }
         } else if (order.getPaymentStatus() == PaymentStatus.PENDING) {
             order.setPaymentStatus(PaymentStatus.FAILED);
@@ -416,7 +542,50 @@ public class OrderService {
         order.setCancellationReason(cancelReason);
         Order saved = orderRepo.save(order);
         eventPublisher.publishOrderUpdate(saved);
-        return saved;
+        return refundId;
+    }
+
+    private boolean isSyntheticDevOrDemoOrder(String orderRef) {
+        if (orderRef == null) {
+            return false;
+        }
+        boolean production = environment != null
+                && environment.acceptsProfiles(Profiles.of("prod", "production"));
+        return !production && (orderRef.startsWith("SPLIT-") || orderRef.startsWith("DEMO-"));
+    }
+
+    private boolean isProduction() {
+        return environment != null && environment.acceptsProfiles(Profiles.of("prod", "production"));
+    }
+
+    /**
+     * Non-gateway bookkeeping (COD, local dev synthetic payments, or explicit demo orders)
+     * stays local. A production ONLINE order missing a captured Razorpay id must never be
+     * silently marked refunded.
+     */
+    private boolean usesLocalRefundBookkeeping(Order order) {
+        if (order.getPaymentMethod() != PaymentMethod.ONLINE) {
+            return true;
+        }
+        if (paymentService.hasRealGatewayCapture(order.getOrderReference())) {
+            return false;
+        }
+        return !isProduction() || isSyntheticDevOrDemoOrder(order.getOrderReference());
+    }
+
+    private void dispatchRefundQuietly(Long refundId) {
+        if (refundId == null) {
+            return;
+        }
+        paymentService.findRefund(refundId).ifPresent(refund -> emailRefund(refund, false));
+        try {
+            PaymentRefund done = paymentService.dispatchStagedRefund(refundId);
+            if (done != null && done.getStatus() == PaymentRefund.RefundStatus.PROCESSED) {
+                emailRefund(done, true);
+            }
+        } catch (RuntimeException ex) {
+            log.error("Refund {} stayed recorded after the gateway call failed: {}", refundId, ex.getMessage());
+        }
     }
 
     @Transactional
@@ -514,6 +683,9 @@ public class OrderService {
                 .processedAt(Instant.now())
                 .build());
         eventPublisher.publishOrderUpdate(saved);
+        if ("SUCCESS".equalsIgnoreCase(req.status())) {
+            AfterCommit.run(() -> emailOrderConfirmed(saved));
+        }
         return saved;
     }
 
@@ -564,14 +736,25 @@ public class OrderService {
         boolean allItemsRefunded = !order.getItems().isEmpty() && order.getItems().stream()
                 .allMatch(item -> item.getPickStatus() == PickItemStatus.UNAVAILABLE_REFUNDED);
         if (allItemsRefunded) {
-            BigDecimal prevRefund = order.getRefundedAmount() != null ? order.getRefundedAmount() : BigDecimal.ZERO;
-            order.setRefundedAmount(prevRefund.add(order.getTotalAmount()));
+            BigDecimal remainingTotal = order.getTotalAmount() != null
+                    ? order.getTotalAmount() : BigDecimal.ZERO;
+            boolean localBookkeeping = usesLocalRefundBookkeeping(order);
+            if (localBookkeeping) {
+                BigDecimal prevRefund = order.getRefundedAmount() != null
+                        ? order.getRefundedAmount() : BigDecimal.ZERO;
+                order.setRefundedAmount(prevRefund.add(remainingTotal));
+                if (order.getPaymentStatus() == PaymentStatus.PAID) {
+                    order.setPaymentStatus(PaymentStatus.REFUNDED);
+                }
+            } else if (order.getPaymentStatus() == PaymentStatus.PAID) {
+                // Gateway refunds were staged while resolving each item; wait for the
+                // processed webhook/cumulative accounting before marking REFUNDED.
+                log.info("All items unavailable for {}; gateway refunds remain in progress before REFUNDED",
+                        order.getOrderReference());
+            }
             order.setTotalAmount(BigDecimal.ZERO);
             order.setStatus(OrderStatus.CANCELLED);
             order.setCancellationReason("All items unavailable at dark store");
-            if (order.getPaymentStatus() == PaymentStatus.PAID) {
-                order.setPaymentStatus(PaymentStatus.REFUNDED);
-            }
             Order cancelled = orderRepo.save(order);
             eventPublisher.publishOrderUpdate(cancelled);
             return cancelled;
@@ -634,6 +817,7 @@ public class OrderService {
         order.setStatus(OrderStatus.OUT_FOR_DELIVERY);
         Order saved = orderRepo.save(order);
         eventPublisher.publishOrderUpdate(saved);
+        AfterCommit.run(() -> emailDeliveryOtp(saved));
         return saved;
     }
 
@@ -644,33 +828,43 @@ public class OrderService {
         }
     }
 
-    @Transactional(noRollbackFor = InvalidOtpException.class)
+    @Transactional(noRollbackFor = {InvalidOtpException.class, RateLimitExceededException.class})
     public Order markDelivered(String orderRef, Long riderId, String otp) {
         return markDelivered(orderRef, riderId, otp, null);
     }
 
-    @Transactional(noRollbackFor = InvalidOtpException.class)
+    @Transactional(noRollbackFor = {InvalidOtpException.class, RateLimitExceededException.class})
     public Order markDelivered(String orderRef, Long riderId, String otp, String deliveryPhotoKey) {
         Order order = getValidatedRiderOrder(orderRef, riderId);
         if (order.getStatus() != OrderStatus.OUT_FOR_DELIVERY) {
             throw new IllegalStateException("Order is not out for delivery");
         }
+        String lockMessage = "Delivery OTP is locked after 5 incorrect attempts. A rider or admin must regenerate the OTP.";
         if (order.getOtpLockedUntil() != null && order.getOtpLockedUntil().isAfter(LocalDateTime.now())) {
-            throw new IllegalStateException("Too many wrong codes. Try again in 15 minutes");
+            long seconds = java.time.Duration.between(LocalDateTime.now(), order.getOtpLockedUntil()).getSeconds();
+            throw new RateLimitExceededException(lockMessage, (int) Math.max(1, seconds));
+        }
+        Decision otpState = authRateLimiter.deliveryOtpState(orderRef);
+        if (!otpState.allowed()) {
+            throw new RateLimitExceededException(lockMessage, otpState.retryAfterSeconds());
         }
         if (!MessageDigest.isEqual(
                 order.getDeliveryOtp().getBytes(StandardCharsets.UTF_8),
                 (otp != null ? otp : "").getBytes(StandardCharsets.UTF_8))) {
-            Integer failedAttempts = order.getOtpFailedAttempts();
-            int attempts = failedAttempts == null ? 1 : failedAttempts + 1;
-            boolean lockOut = attempts >= 5;
-            order.setOtpFailedAttempts(lockOut ? 0 : attempts);
-            if (lockOut) {
-                order.setOtpLockedUntil(LocalDateTime.now().plusMinutes(15));
+            Decision after = authRateLimiter.recordDeliveryOtpFailure(orderRef);
+            order.setOtpFailedAttempts(Math.min(AuthRateLimiter.OTP_MAX_ATTEMPTS, after.observedCount()));
+            if (!after.allowed()) {
+                order.setOtpLockedUntil(LocalDateTime.now().plusSeconds(after.retryAfterSeconds()));
+                orderRepo.save(order);
+                throw new RateLimitExceededException(lockMessage, after.retryAfterSeconds());
             }
+            order.setOtpLockedUntil(null);
             orderRepo.save(order);
             throw new InvalidOtpException();
         }
+        authRateLimiter.clearDeliveryOtp(orderRef);
+        order.setOtpFailedAttempts(0);
+        order.setOtpLockedUntil(null);
 
         order.setStatus(OrderStatus.DELIVERED);
         if (deliveryPhotoKey != null && !deliveryPhotoKey.isBlank()) {
@@ -685,6 +879,7 @@ public class OrderService {
 
         Order saved = orderRepo.save(order);
         eventPublisher.publishOrderUpdate(saved);
+        AfterCommit.run(() -> emailDelivered(saved));
 
         BigDecimal basePayout = new BigDecimal("30.00");
         if (saved.getSurgeFee() != null && saved.getSurgeFee().compareTo(BigDecimal.ZERO) > 0) {
@@ -936,15 +1131,24 @@ public class OrderService {
             throw new IllegalStateException("This item has already been resolved");
         }
 
-        BigDecimal currentRefund = order.getRefundedAmount() != null ? order.getRefundedAmount() : BigDecimal.ZERO;
+        Long stagedRefundId = null;
 
         if (refundUnavailable || replacementSku == null || replacementSku.isBlank()) {
             item.setPickStatus(PickItemStatus.UNAVAILABLE_REFUNDED);
             BigDecimal refundDelta = item.getLineTotal().min(order.getTotalAmount());
             order.setTotalAmount(order.getTotalAmount().subtract(refundDelta).max(BigDecimal.ZERO));
-            order.setRefundedAmount(currentRefund.add(refundDelta));
+            stagedRefundId = stagePartialRefundOrLocalBookkeeping(
+                    order,
+                    refundDelta,
+                    "pick-unavailable:" + item.getId() + ":" + item.getSku(),
+                    "Item unavailable during picking: " + item.getSku(),
+                    true);
             if (order.getPaymentStatus() == PaymentStatus.PAID
-                    && order.getTotalAmount().compareTo(BigDecimal.ZERO) == 0) {
+                    && order.getTotalAmount().compareTo(BigDecimal.ZERO) == 0
+                    && stagedRefundId == null
+                    && usesLocalRefundBookkeeping(order)) {
+                // Local dev/COD bookkeeping only; real ONLINE orders become REFUNDED when
+                // cumulative processed gateway refunds cover the captured amount.
                 order.setPaymentStatus(PaymentStatus.REFUNDED);
             }
         } else {
@@ -972,13 +1176,68 @@ public class OrderService {
 
             if (priceDiffRefund.compareTo(BigDecimal.ZERO) > 0) {
                 order.setTotalAmount(order.getTotalAmount().subtract(priceDiffRefund).max(BigDecimal.ZERO));
-                order.setRefundedAmount(currentRefund.add(priceDiffRefund));
+                stagedRefundId = stagePartialRefundOrLocalBookkeeping(
+                        order,
+                        priceDiffRefund,
+                        "pick-sub-diff:" + item.getId() + ":" + item.getSku() + "->" + replacement.getSku(),
+                        "Substitution price difference for " + item.getSku() + " -> " + replacement.getSku(),
+                        true);
             }
         }
 
         Order saved = orderRepo.save(order);
         eventPublisher.publishOrderUpdate(saved);
+        if (stagedRefundId != null) {
+            Long refundId = stagedRefundId;
+            AfterCommit.run(() -> dispatchRefundQuietly(refundId));
+        }
         return saved;
+    }
+
+    /**
+     * Stages a PENDING partial refund inside the caller's transaction when a real gateway
+     * capture exists, otherwise keeps local dev/COD bookkeeping. Returns the staged refund id,
+     * or null when no gateway dispatch is needed. Dispatch happens after commit.
+     */
+    private Long stagePartialRefundOrLocalBookkeeping(
+            Order order,
+            BigDecimal refundAmount,
+            String eventKey,
+            String reason,
+            boolean updateLocalRefundedAmount) {
+        if (refundAmount == null || refundAmount.signum() <= 0) {
+            return null;
+        }
+        if (order.getPaymentStatus() != PaymentStatus.PAID) {
+            if (updateLocalRefundedAmount) {
+                addRefundedAmount(order, refundAmount);
+            }
+            return null;
+        }
+        PaymentRefund staged = paymentService.stagePartialRefund(
+                order,
+                paymentService.toPaise(refundAmount),
+                eventKey,
+                reason);
+        if (staged != null && staged.getId() != null) {
+            return staged.getId();
+        }
+        if (usesLocalRefundBookkeeping(order)) {
+            if (updateLocalRefundedAmount) {
+                addRefundedAmount(order, refundAmount);
+            }
+            log.info("Partial refund {} for order {} kept in local dev/COD bookkeeping (no real gateway capture)",
+                    refundAmount, order.getOrderReference());
+        } else {
+            log.error("Manual partial refund of {} required for order {}: no real gateway capture id",
+                    refundAmount, order.getOrderReference());
+        }
+        return null;
+    }
+
+    private void addRefundedAmount(Order order, BigDecimal delta) {
+        BigDecimal current = order.getRefundedAmount() != null ? order.getRefundedAmount() : BigDecimal.ZERO;
+        order.setRefundedAmount(current.add(delta));
     }
 
     private Order getValidatedRiderOrder(String orderRef, Long riderId) {
@@ -988,5 +1247,42 @@ public class OrderService {
             throw new IllegalStateException("Order is not assigned to you");
         }
         return order;
+    }
+
+    private void emailOrderConfirmed(Order order) {
+        customerEmail(order).ifPresent(email ->
+                flyckMailService.sendOrderConfirmed(email, order.getOrderReference(), order.getTotalAmount().toPlainString()));
+    }
+
+    private void emailDeliveryOtp(Order order) {
+        customerEmail(order).ifPresent(email ->
+                flyckMailService.sendDeliveryOtp(email, order.getOrderReference(), order.getDeliveryOtp()));
+    }
+
+    private void emailDelivered(Order order) {
+        customerEmail(order).ifPresent(email ->
+                flyckMailService.sendDeliveredReceipt(email, order.getOrderReference(), order.getTotalAmount().toPlainString()));
+    }
+
+    private void emailRefund(PaymentRefund refund, boolean processed) {
+        orderRepo.findByOrderReference(refund.getOrderReference()).ifPresent(order ->
+                customerEmail(order).ifPresent(email -> {
+                    String amount = BigDecimal.valueOf(refund.getAmountPaise())
+                            .movePointLeft(2)
+                            .setScale(2, java.math.RoundingMode.HALF_UP)
+                            .toPlainString();
+                    if (processed) {
+                        flyckMailService.sendRefundProcessed(email, order.getOrderReference(), amount);
+                    } else {
+                        flyckMailService.sendRefundInitiated(email, order.getOrderReference(), amount);
+                    }
+                }));
+    }
+
+    private java.util.Optional<String> customerEmail(Order order) {
+        if (order == null || order.getCustomerId() == null) {
+            return java.util.Optional.empty();
+        }
+        return userRepository.findById(order.getCustomerId()).map(User::getEmail).filter(email -> email != null && !email.isBlank());
     }
 }

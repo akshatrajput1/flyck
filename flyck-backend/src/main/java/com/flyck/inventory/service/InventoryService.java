@@ -239,6 +239,24 @@ public class InventoryService {
     }
 
     @Transactional
+    public boolean hasUnexpiredCheckoutHold(String orderReference) {
+        List<InventoryReservation> reservations = reservationRepo.findByOrderReference(orderReference);
+        if (reservations.isEmpty()) {
+            return false;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        for (InventoryReservation reservation : reservations) {
+            if (reservation.getStatus() != ReservationStatus.HELD) {
+                return false;
+            }
+            if (reservation.getExpiresAt() != null && reservation.getExpiresAt().isBefore(now)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Transactional
     public List<InventoryReservation> confirmOrder(String orderReference) {
         List<InventoryReservation> reservations = reservationRepo.findByOrderReference(orderReference).stream()
                 .sorted(Comparator.comparing(InventoryReservation::getSku))

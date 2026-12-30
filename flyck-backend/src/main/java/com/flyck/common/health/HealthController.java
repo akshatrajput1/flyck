@@ -4,6 +4,9 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,6 +24,10 @@ public class HealthController {
 
     private final JdbcTemplate jdbcTemplate;
     private final RedisConnectionFactory redisConnectionFactory;
+    private final Environment environment;
+
+    @Value("${flyck.demo-mode:false}")
+    private boolean demoMode;
 
     @GetMapping
     public ResponseEntity<Map<String, Object>> health() {
@@ -44,6 +51,8 @@ public class HealthController {
         body.put("timestamp", Instant.now().toString());
         body.put("postgres", dbUp ? "UP" : "DOWN");
         body.put("redis", redisUp ? "UP" : "DOWN");
+        boolean prod = environment.acceptsProfiles(Profiles.of("prod", "production"));
+        body.put("demoPaymentsEnabled", demoMode && !prod);
         return ResponseEntity.status(dbUp ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE).body(body);
     }
 }

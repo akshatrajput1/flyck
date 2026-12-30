@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -21,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.flyck.common.tx.AfterCommit;
 import com.flyck.inventory.dto.ReplenishmentDtos.CreateManualPoRequest;
 import com.flyck.inventory.dto.ReplenishmentDtos.MarkInTransitRequest;
 import com.flyck.inventory.dto.ReplenishmentDtos.PurchaseOrderDto;
@@ -45,6 +47,7 @@ import com.flyck.inventory.repository.RestockSubscriptionRepository;
 import com.flyck.inventory.repository.StoreInventoryRepository;
 import com.flyck.inventory.repository.SupplierProductRepository;
 import com.flyck.inventory.repository.SupplierRepository;
+import com.flyck.notification.FlyckMailService;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -64,6 +67,9 @@ public class ReplenishmentService {
     private final StringRedisTemplate redisTemplate;
     private final SimpMessagingTemplate messagingTemplate;
     private final JdbcTemplate jdbcTemplate;
+
+    @Autowired(required = false)
+    private FlyckMailService flyckMailService;
 
     /**
      * Inbound-aware reorder check: evaluates (nonExpiredAvailable + openPoRemaining) <= reorderLevel.
@@ -353,7 +359,7 @@ public class ReplenishmentService {
             log.debug("Redis cache refresh skipped during GRN: {}", ex.getMessage());
         }
 
-        // Flip matching restock subscriptions to notified (async email hook wired in CP5)
+        // Flip matching restock subscriptions to notified and queue async back-in-stock emails after commit.
         List<RestockSubscription> subs = restockSubRepo
                 .findByStoreIdAndSkuAndNotifiedFalse(po.getStoreId(), po.getSku());
         if (!subs.isEmpty()) {
@@ -363,6 +369,19 @@ public class ReplenishmentService {
             restockSubRepo.saveAll(subs);
             log.info("RESTOCK NOTIFY READY: {} subscriber(s) alerted for Store {} SKU {}",
                     subs.size(), po.getStoreId(), po.getSku());
+            String productName = savedInv.getProductName() != null && !savedInv.getProductName().isBlank()
+                    ? savedInv.getProductName() : po.getSku();
+            String storeLabel = "Flyck dark store " + po.getStoreId();
+            for (RestockSubscription sub : subs) {
+                String email = sub.getEmail();
+                if (email != null && !email.isBlank()) {
+                    AfterCommit.run(() -> {
+                        if (flyckMailService != null) {
+                            flyckMailService.sendBackInStock(email, productName, storeLabel);
+                        }
+                    });
+                }
+            }
         }
 
         broadcastRestockEvent(new RestockEventPayload(

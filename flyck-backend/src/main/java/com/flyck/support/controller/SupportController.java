@@ -3,7 +3,11 @@ package com.flyck.support.controller;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -17,11 +21,16 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.flyck.catalog.entity.Product;
 import com.flyck.catalog.repository.ProductRepository;
+import com.flyck.common.tx.AfterCommit;
 import com.flyck.order.entity.Order;
 import com.flyck.order.entity.Order.OrderStatus;
+import com.flyck.order.entity.Order.PaymentMethod;
+import com.flyck.order.entity.Order.PaymentStatus;
 import com.flyck.order.entity.OrderItem;
 import com.flyck.order.entity.OrderItem.PickItemStatus;
 import com.flyck.order.repository.OrderRepository;
+import com.flyck.payment.entity.PaymentRefund;
+import com.flyck.payment.service.PaymentService;
 import com.flyck.storage.MediaStorageService;
 import com.flyck.support.entity.SupportTicket;
 import com.flyck.support.entity.SupportTicket.IssueType;
@@ -36,10 +45,12 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
+@Slf4j
 public class SupportController {
 
     private static final BigDecimal INSTANT_REFUND_LIMIT = new BigDecimal("250.00");
@@ -50,6 +61,12 @@ public class SupportController {
     private final MediaStorageService mediaStorageService;
     private final ImageForensicsService forensicsService;
     private final TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    private PaymentService paymentService;
+
+    @Autowired(required = false)
+    private Environment environment;
 
     public record CreateTicketRequest(
             @NotBlank @Size(max = 64) String orderReference,
@@ -115,7 +132,8 @@ public class SupportController {
         );
 
         final String finalClaimKey = cleanClaimKey;
-        return transactionTemplate.execute(status -> {
+        AtomicReference<Long> stagedRefundId = new AtomicReference<>();
+        SupportTicket created = transactionTemplate.execute(status -> {
             Order order = orderRepo.lockByOrderReference(req.orderReference())
                     .orElseThrow(() -> new IllegalArgumentException("Order not found"));
             if (!order.getCustomerId().equals(customerId)) {
@@ -202,13 +220,22 @@ public class SupportController {
                     .build();
 
             if (eligibleForInstantRefund) {
-                BigDecimal prevRefund = order.getRefundedAmount() != null ? order.getRefundedAmount() : BigDecimal.ZERO;
-                order.setRefundedAmount(prevRefund.add(claimAmount));
+                StagedRefund staged = stageSupportRefund(
+                        order,
+                        claimAmount,
+                        "support-instant:" + ticketRef + ":" + (matchedItem != null ? matchedItem.getSku() : "ORDER"),
+                        "Support auto-refund for ticket " + ticketRef);
+                stagedRefundId.set(staged.refundId());
+                // Real gateway refunds update order.refundedAmount when the cumulative processed
+                // webhook lands; non-gateway dev/COD bookkeeping was applied in stageSupportRefund.
                 orderRepo.save(order);
             }
 
             return ticketRepo.save(ticket);
         });
+        // transactionTemplate.execute has already committed; the Razorpay call runs outside the DB transaction.
+        dispatchStagedRefundQuietly(stagedRefundId.get());
+        return created;
     }
 
     @PostMapping("/support/tickets/{ticketRef}/video-challenge")
@@ -261,6 +288,7 @@ public class SupportController {
             throw new IllegalStateException("Ticket is already closed");
         }
 
+        Long stagedRefundId = null;
         if (req.approveRefund()) {
             Order order = orderRepo.lockByOrderReference(ticket.getOrderReference())
                     .orElseThrow(() -> new IllegalArgumentException("Order not found"));
@@ -272,8 +300,12 @@ public class SupportController {
                 throw new IllegalArgumentException("Refund cannot be negative");
             }
             amount = amount.min(remaining);
-            BigDecimal prevRefund = order.getRefundedAmount() != null ? order.getRefundedAmount() : BigDecimal.ZERO;
-            order.setRefundedAmount(prevRefund.add(amount));
+            StagedRefund staged = stageSupportRefund(
+                    order,
+                    amount,
+                    "support-resolve:" + ticket.getTicketRef() + ":" + ticket.getId(),
+                    "Support refund approved for ticket " + ticket.getTicketRef());
+            stagedRefundId = staged.refundId();
             orderRepo.save(order);
 
             ticket.setRefundAmount(amount);
@@ -284,7 +316,73 @@ public class SupportController {
             ticket.setResolutionNote(req.resolutionNote() != null ? req.resolutionNote() : "Claim declined after audit");
         }
 
-        return ticketRepo.save(ticket);
+        SupportTicket saved = ticketRepo.save(ticket);
+        if (stagedRefundId != null) {
+            Long refundId = stagedRefundId;
+            // Dispatch only after the DB transaction commits; gateway failures never roll back the ticket.
+            AfterCommit.run(() -> dispatchStagedRefundQuietly(refundId));
+        }
+        return saved;
+    }
+
+    private record StagedRefund(Long refundId) {
+    }
+
+    private boolean usesLocalRefundBookkeeping(Order order) {
+        if (order.getPaymentMethod() != PaymentMethod.ONLINE) {
+            return true;
+        }
+        if (paymentService != null && paymentService.hasRealGatewayCapture(order.getOrderReference())) {
+            return false;
+        }
+        boolean production = environment != null
+                && environment.acceptsProfiles(Profiles.of("prod", "production"));
+        return !production;
+    }
+
+    /**
+     * Stages a PENDING partial refund inside the caller's DB transaction for real gateway
+     * captures. Non-gateway dev/COD orders keep their existing local refundedAmount bookkeeping.
+     */
+    private StagedRefund stageSupportRefund(Order order, BigDecimal amount, String eventKey, String reason) {
+        if (amount == null || amount.signum() <= 0) {
+            return new StagedRefund(null);
+        }
+        if (order.getPaymentStatus() == PaymentStatus.PAID && paymentService != null) {
+            PaymentRefund staged = paymentService.stagePartialRefund(
+                    order,
+                    paymentService.toPaise(amount),
+                    eventKey,
+                    reason);
+            if (staged != null && staged.getId() != null) {
+                return new StagedRefund(staged.getId());
+            }
+        }
+        if (usesLocalRefundBookkeeping(order)) {
+            BigDecimal prevRefund = order.getRefundedAmount() != null ? order.getRefundedAmount() : BigDecimal.ZERO;
+            order.setRefundedAmount(prevRefund.add(amount));
+            log.info("Support refund {} for order {} kept in local dev/COD bookkeeping (no real gateway capture)",
+                    amount, order.getOrderReference());
+        } else {
+            log.error("Manual support refund of {} required for order {}: no real gateway capture id",
+                    amount, order.getOrderReference());
+        }
+        return new StagedRefund(null);
+    }
+
+    private void dispatchStagedRefundQuietly(Long refundId) {
+        if (refundId == null || paymentService == null) {
+            return;
+        }
+        try {
+            PaymentRefund result = paymentService.dispatchStagedRefund(refundId);
+            if (result != null && result.getStatus() == PaymentRefund.RefundStatus.FAILED) {
+                log.error("Support refund {} failed at gateway for order {}; ticket/order state kept",
+                        refundId, result.getOrderReference());
+            }
+        } catch (RuntimeException ex) {
+            log.error("Support refund {} dispatch failed; ticket/order state kept: {}", refundId, ex.getMessage());
+        }
     }
 
     private void validateCustomerMediaKey(String key, String prefix, Long customerId) {

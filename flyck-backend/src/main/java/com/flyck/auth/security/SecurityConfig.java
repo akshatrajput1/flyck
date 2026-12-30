@@ -54,7 +54,7 @@ public class SecurityConfig {
         return "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; "
                 + "font-src 'self' https://fonts.gstatic.com; " + imgSrc + "; "
                 + "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; "
-                + "media-src 'self' blob:; connect-src 'self' https://router.project-osrm.org https://api.razorpay.com https://lumberjack.razorpay.com; "
+                + "media-src 'self' blob:; connect-src 'self' wss: ws: https://router.project-osrm.org https://api.razorpay.com https://lumberjack.razorpay.com; "
                 + "frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
     }
 

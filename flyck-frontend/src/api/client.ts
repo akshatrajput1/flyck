@@ -54,3 +54,43 @@ export async function apiFetch<T>(
 
   return data as T;
 }
+
+export async function downloadAuthenticatedFile(
+  path: string,
+  filename: string,
+): Promise<void> {
+  const token = inMemoryAccessToken;
+  const headers: Record<string, string> = token
+    ? { Authorization: `Bearer ${token}` }
+    : {};
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "GET",
+    credentials: "include",
+    headers,
+  });
+
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    try {
+      const data = (await res.json()) as { error?: string; details?: string } | null;
+      message = data?.error || data?.details || message;
+    } catch {
+      // Non-JSON error body; keep the status-based fallback message.
+    }
+    throw new Error(message);
+  }
+
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}

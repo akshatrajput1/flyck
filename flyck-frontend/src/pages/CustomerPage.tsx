@@ -47,8 +47,13 @@ import {
   Users,
   Briefcase,
   Tag,
+  Download,
 } from "lucide-react";
-import { apiFetch, getErrorMessage } from "../api/client";
+import {
+  apiFetch,
+  downloadAuthenticatedFile,
+  getErrorMessage,
+} from "../api/client";
 import { fetchCategories, fetchProducts } from "../api/catalog";
 import {
   fetchMyPaymentSummaries,
@@ -152,6 +157,7 @@ export default function CustomerPage({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("ONLINE");
   const [paymentSummaries, setPaymentSummaries] = useState<Record<string, PaymentSummaryDto>>({});
   const [pendingRetryOrderRef, setPendingRetryOrderRef] = useState<string | null>(null);
+  const [demoPaymentsEnabled, setDemoPaymentsEnabled] = useState(false);
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [liveRiderPing, setLiveRiderPing] = useState<RiderLocationEvent | null>(null);
@@ -354,6 +360,9 @@ export default function CustomerPage({
         loadStoreShelves(nearest.store.id),
         fetchBillPreview(appliedCouponCode, riderTip),
       ]);
+      apiFetch<{ demoPaymentsEnabled?: boolean }>("/health")
+        .then((h) => setDemoPaymentsEnabled(h?.demoPaymentsEnabled === true))
+        .catch(() => setDemoPaymentsEnabled(false));
       // Lightweight legacy lookup for shared-cart quick adds
       apiFetch<StoreCatalogItem[]>(`/stores/${nearest.store.id}/catalog`)
         .then((items) => {
@@ -659,7 +668,7 @@ export default function CustomerPage({
     orderReference: string,
     status: "SUCCESS" | "FAILED",
   ) => {
-    if (busy) return;
+    if (busy || demoPaymentsEnabled !== true) return;
     setBusy(true);
     try {
       await apiFetch<Order>(
@@ -677,6 +686,41 @@ export default function CustomerPage({
       setError(getErrorMessage(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleSwitchToCod = async (orderRef: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await apiFetch<Order>(`/orders/${orderRef}/switch-to-cod`, {
+        method: "POST",
+      });
+      setPendingRetryOrderRef(null);
+      showToast(`Switched ${orderRef} to Cash on Delivery`, "success");
+      await refreshAll();
+    } catch (err: unknown) {
+      const message = getErrorMessage(err);
+      await refreshAll().catch(() => {});
+      setError(message);
+      showToast(message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownloadInvoice = async (orderRef: string) => {
+    try {
+      await downloadAuthenticatedFile(
+        `/orders/${orderRef}/invoice.pdf`,
+        `flyck-invoice-${orderRef}.pdf`,
+      );
+      showToast(`Invoice downloaded for ${orderRef}`, "success");
+    } catch (err: unknown) {
+      const message = getErrorMessage(err);
+      setError(message);
+      showToast(message, "error");
     }
   };
 
@@ -1224,7 +1268,8 @@ export default function CustomerPage({
                 className="py-2"
               />
 
-              {activeOrder.status === "PAYMENT_PENDING" && (
+              {activeOrder.status === "PAYMENT_PENDING" &&
+                demoPaymentsEnabled === true && (
                 <div className="p-3.5 rounded-[14px] bg-[var(--flyck-warn-soft)] flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-[var(--flyck-warn)]">
                     Demo payment webhook (5-minute stock hold active)
@@ -1317,12 +1362,9 @@ export default function CustomerPage({
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              setPaymentMethod("COD");
-                              setPendingRetryOrderRef(null);
-                              setCartOpen(true);
-                            }}
-                            className="btn-tactile h-7 px-3 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] text-[11px] font-semibold cursor-pointer"
+                            disabled={busy}
+                            onClick={() => void handleSwitchToCod(o.orderReference)}
+                            className="btn-tactile h-7 px-3 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                           >
                             Switch to COD
                           </button>
@@ -1340,6 +1382,13 @@ export default function CustomerPage({
                     </button>
                     {o.status === "DELIVERED" && (
                       <>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadInvoice(o.orderReference)}
+                          className="inline-flex items-center gap-1 font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" /> Download Invoice
+                        </button>
                         <button
                           type="button"
                           onClick={() => setSupportOrder(o)}

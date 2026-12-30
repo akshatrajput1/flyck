@@ -42,6 +42,7 @@ import com.flyck.inventory.repository.StoreInventoryRepository;
 import com.flyck.inventory.repository.SupplierProductRepository;
 import com.flyck.inventory.repository.SupplierRepository;
 import com.flyck.inventory.service.ReplenishmentService;
+import com.flyck.notification.FlyckMailService;
 
 class ReplenishmentServiceTest {
 
@@ -143,6 +144,8 @@ class ReplenishmentServiceTest {
 
         ReplenishmentService svc = new ReplenishmentService(
                 poRepo, invRepo, batchRepo, ledgerRepo, supRepo, spRepo, subRepo, redis, ws, jdbc);
+        FlyckMailService mailService = Mockito.mock(FlyckMailService.class);
+        ReflectionTestUtils.setField(svc, "flyckMailService", mailService);
 
         PurchaseOrder po = PurchaseOrder.builder()
                 .id(7L).poNumber("PO-TEST1234").storeId(1L).supplierId(2L).sku("SKU-MILK")
@@ -178,5 +181,6 @@ class ReplenishmentServiceTest {
         Mockito.verify(ledgerRepo).save(Mockito.argThat((InventoryLedger l) ->
                 l.getMovementType() == MovementType.PURCHASE_RECEIPT && l.getQuantityChange() == 20));
         Mockito.verify(valueOps).set("stock:1:SKU-MILK", "20");
+        Mockito.verify(mailService).sendBackInStock("u@flyck.dev", "Amul Milk", "Flyck dark store 1");
     }
 }

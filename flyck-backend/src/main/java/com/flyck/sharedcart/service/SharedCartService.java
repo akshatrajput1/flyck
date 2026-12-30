@@ -13,14 +13,18 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.flyck.auth.entity.User;
 import com.flyck.auth.repository.UserRepository;
@@ -43,12 +47,19 @@ import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class SharedCartService {
 
     private static final String HASH_PREFIX = "shared_cart:";
+    private static final String COMMIT_LOCK_PREFIX = "shared_cart:commit_lock:";
+    private static final Duration COMMIT_LOCK_TTL = Duration.ofSeconds(20);
+    private static final DefaultRedisScript<Long> RELEASE_LOCK_SCRIPT = new DefaultRedisScript<>(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+            Long.class);
     private static final Duration SESSION_TTL = Duration.ofHours(24);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
@@ -260,58 +271,124 @@ public class SharedCartService {
             String deliveryAddress,
             Double deliveryLat,
             Double deliveryLng) {
-        SharedCartSession session = getSession(sessionId);
-        if (!"PAYMENT_LOCKED".equals(session.status()) || session.lockedQuote() == null) {
-            throw new IllegalStateException("Shared cart quote is not locked yet");
+        String lockKey = COMMIT_LOCK_PREFIX + sessionId;
+        String lockToken = UUID.randomUUID().toString();
+        boolean lockAcquired = tryAcquireCommitLock(lockKey, lockToken);
+        if (!lockAcquired && isRedisLockHealthy(lockKey, lockToken)) {
+            throw new IllegalStateException("Shared cart checkout is already being committed; retry shortly");
         }
+        boolean releaseRegistered = false;
+        try {
+            // Re-read AFTER the atomic Redis lock so the all-paid commit sees any
+            // committedOrderReference written by a concurrent finalizer.
+            SharedCartSession session = getSession(sessionId);
+            if (!"PAYMENT_LOCKED".equals(session.status()) || session.lockedQuote() == null) {
+                throw new IllegalStateException("Shared cart quote is not locked yet");
+            }
 
-        List<MemberSplitShare> updatedShares = new ArrayList<>();
-        boolean found = false;
-        for (MemberSplitShare share : session.splitShares()) {
-            if (share.userId().equals(memberUserId)) {
-                found = true;
-                updatedShares.add(new MemberSplitShare(
-                        share.userId(), share.name(), share.amountInr(),
-                        share.upiDeepLink(), "PAID", Instant.now().toString()));
-            } else {
-                updatedShares.add(share);
+            List<MemberSplitShare> updatedShares = new ArrayList<>();
+            boolean found = false;
+            for (MemberSplitShare share : session.splitShares()) {
+                if (share.userId().equals(memberUserId)) {
+                    found = true;
+                    updatedShares.add(new MemberSplitShare(
+                            share.userId(), share.name(), share.amountInr(),
+                            share.upiDeepLink(), "PAID", Instant.now().toString()));
+                } else {
+                    updatedShares.add(share);
+                }
+            }
+            if (!found) {
+                throw new IllegalArgumentException("Member is not part of this split payment");
+            }
+
+            boolean allPaid = updatedShares.stream().allMatch(s -> "PAID".equals(s.status()));
+            String orderRef = session.committedOrderReference();
+            String nextStatus = session.status();
+
+            if (allPaid && orderRef == null) {
+                Order committed = orderService.checkoutFromSharedCartQuote(
+                        session.hostUserId(),
+                        session.lockedQuote(),
+                        new CheckoutRequest(
+                                deliveryAddress != null && !deliveryAddress.isBlank() ? deliveryAddress : "Shared Cart Group Pin",
+                                deliveryLat != null ? deliveryLat : 21.201,
+                                deliveryLng != null ? deliveryLng : 81.355,
+                                PaymentMethod.ONLINE,
+                                session.lockedQuote().appliedCoupon(),
+                                BigDecimal.ZERO,
+                                "Shared Cart " + session.sessionId() + " (" + updatedShares.size() + " payers)",
+                                session.lockedQuote().quoteId()
+                        )
+                );
+                orderRef = committed.getOrderReference();
+                nextStatus = "SETTLED";
+            }
+
+            SharedCartSession updated = new SharedCartSession(
+                    session.sessionId(), session.inviteCode(), session.storeId(),
+                    session.hostUserId(), session.hostName(), nextStatus,
+                    session.members(), session.items(), session.lockedQuote(), updatedShares,
+                    orderRef, Instant.now().toString()
+            );
+            saveAndBroadcast(updated);
+            if (lockAcquired) {
+                releaseRegistered = registerLockReleaseAfterCompletion(lockKey, lockToken);
+            }
+            return updated;
+        } finally {
+            if (lockAcquired && !releaseRegistered) {
+                releaseCommitLock(lockKey, lockToken);
             }
         }
-        if (!found) {
-            throw new IllegalArgumentException("Member is not part of this split payment");
+    }
+
+    /**
+     * Atomic SET NX PX lock. Returns false only when another holder owns the lock.
+     */
+    private boolean tryAcquireCommitLock(String lockKey, String lockToken) {
+        try {
+            Boolean acquired = redisTemplate.opsForValue()
+                    .setIfAbsent(lockKey, lockToken, COMMIT_LOCK_TTL);
+            return Boolean.TRUE.equals(acquired);
+        } catch (Exception ex) {
+            log.warn("Shared cart commit lock unavailable ({}); continuing without Redis serialization",
+                    ex.getMessage());
+            return false;
         }
+    }
 
-        boolean allPaid = updatedShares.stream().allMatch(s -> "PAID".equals(s.status()));
-        String orderRef = session.committedOrderReference();
-        String nextStatus = session.status();
-
-        if (allPaid && orderRef == null) {
-            Order committed = orderService.checkoutFromSharedCartQuote(
-                    session.hostUserId(),
-                    session.lockedQuote(),
-                    new CheckoutRequest(
-                            deliveryAddress != null && !deliveryAddress.isBlank() ? deliveryAddress : "Shared Cart Group Pin",
-                            deliveryLat != null ? deliveryLat : 21.201,
-                            deliveryLng != null ? deliveryLng : 81.355,
-                            PaymentMethod.ONLINE,
-                            session.lockedQuote().appliedCoupon(),
-                            BigDecimal.ZERO,
-                            "Shared Cart " + session.sessionId() + " (" + updatedShares.size() + " payers)",
-                            session.lockedQuote().quoteId()
-                    )
-            );
-            orderRef = committed.getOrderReference();
-            nextStatus = "SETTLED";
+    /**
+     * Distinguishes "lock is held by someone else" from "Redis lock backend unavailable".
+     */
+    private boolean isRedisLockHealthy(String lockKey, String lockToken) {
+        try {
+            Boolean exists = redisTemplate.hasKey(lockKey);
+            return Boolean.TRUE.equals(exists);
+        } catch (Exception ex) {
+            return false;
         }
+    }
 
-        SharedCartSession updated = new SharedCartSession(
-                session.sessionId(), session.inviteCode(), session.storeId(),
-                session.hostUserId(), session.hostName(), nextStatus,
-                session.members(), session.items(), session.lockedQuote(), updatedShares,
-                orderRef, Instant.now().toString()
-        );
-        saveAndBroadcast(updated);
-        return updated;
+    private boolean registerLockReleaseAfterCompletion(String lockKey, String lockToken) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return false;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                releaseCommitLock(lockKey, lockToken);
+            }
+        });
+        return true;
+    }
+
+    private void releaseCommitLock(String lockKey, String lockToken) {
+        try {
+            redisTemplate.execute(RELEASE_LOCK_SCRIPT, List.of(lockKey), lockToken);
+        } catch (Exception ex) {
+            log.warn("Unable to release shared cart commit lock for {}: {}", lockKey, ex.getMessage());
+        }
     }
 
     private List<MemberSplitShare> buildShares(

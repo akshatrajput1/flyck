@@ -59,6 +59,13 @@ flyck:
     catalog: ${FLYCK_SEED_CATALOG:true}
   auto-fulfill-pos: ${FLYCK_AUTO_FULFILL_POS:false}
   auto-fulfill-pos-step-seconds: ${FLYCK_AUTO_FULFILL_POS_STEP_SECONDS:25}
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    from: ${SMTP_FROM:noreply@flyck.local}
+    starttls: ${SMTP_STARTTLS:true}
   payment:
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
     webhook-max-skew-seconds: ${PAYMENT_WEBHOOK_MAX_SKEW_SECONDS:300}
