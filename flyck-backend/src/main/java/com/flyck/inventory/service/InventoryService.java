@@ -338,6 +338,12 @@ public class InventoryService {
                 if (item != null) {
                     item.setAvailableStock(item.getAvailableStock() + res.getQuantity());
                     inventoryRepo.save(item);
+                    if (res.getBatchId() != null) {
+                        batchRepo.lockById(res.getBatchId()).ifPresent(batch -> {
+                            batch.setAvailableQuantity(batch.getAvailableQuantity() + res.getQuantity());
+                            batchRepo.save(batch);
+                        });
+                    }
                     redisTemplate.opsForValue().set(
                             redisStockKey(res.getStoreId(), res.getSku()),
                             String.valueOf(item.getAvailableStock())

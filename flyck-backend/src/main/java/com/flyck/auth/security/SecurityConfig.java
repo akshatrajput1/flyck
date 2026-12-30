@@ -43,7 +43,7 @@ public class SecurityConfig {
     private String mediaPublicOrigin;
 
     private String buildCspPolicy() {
-        String imgSrc = "img-src 'self' data: blob: https://*.tile.openstreetmap.org";
+        String imgSrc = "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://checkout.razorpay.com";
         if (mediaPublicOrigin != null && !mediaPublicOrigin.isBlank()) {
             String trimmed = mediaPublicOrigin.trim();
             if (trimmed.contains("*") || !trimmed.startsWith("https://")) {
@@ -51,9 +51,10 @@ public class SecurityConfig {
             }
             imgSrc = imgSrc + " " + trimmed;
         }
-        return "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; "
+        return "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; "
                 + "font-src 'self' https://fonts.gstatic.com; " + imgSrc + "; "
-                + "media-src 'self' blob:; connect-src 'self' https://router.project-osrm.org; "
+                + "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; "
+                + "media-src 'self' blob:; connect-src 'self' https://router.project-osrm.org https://api.razorpay.com https://lumberjack.razorpay.com; "
                 + "frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
     }
 
@@ -104,6 +105,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/media/files/**").permitAll() // signature/auth enforced inside MediaController
                         .requestMatchers(HttpMethod.POST, "/api/v1/media/presign").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/orders/webhook/payment").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/razorpay").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/orders/*/route").hasAnyRole("CUSTOMER", "RIDER", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/coupons/**").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/coupons/**").hasRole("ADMIN")
@@ -134,7 +136,8 @@ public class SecurityConfig {
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of(
                 "Authorization", "Content-Type", "Idempotency-Key",
-                "X-Webhook-Secret", "X-Webhook-Signature", "X-Webhook-Timestamp", "Accept"));
+                "X-Webhook-Secret", "X-Webhook-Signature", "X-Webhook-Timestamp",
+                "X-Razorpay-Signature", "x-razorpay-event-id", "Accept"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 

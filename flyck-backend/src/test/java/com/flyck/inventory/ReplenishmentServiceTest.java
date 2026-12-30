@@ -16,6 +16,7 @@ import org.mockito.Mockito;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -70,9 +71,10 @@ class ReplenishmentServiceTest {
         RestockSubscriptionRepository subRepo = Mockito.mock(RestockSubscriptionRepository.class);
         StringRedisTemplate redis = Mockito.mock(StringRedisTemplate.class);
         SimpMessagingTemplate ws = Mockito.mock(SimpMessagingTemplate.class);
+        JdbcTemplate jdbc = Mockito.mock(JdbcTemplate.class);
 
         ReplenishmentService svc = new ReplenishmentService(
-                poRepo, invRepo, batchRepo, ledgerRepo, supRepo, spRepo, subRepo, redis, ws);
+                poRepo, invRepo, batchRepo, ledgerRepo, supRepo, spRepo, subRepo, redis, ws, jdbc);
 
         StoreInventory inv = StoreInventory.builder()
                 .storeId(1L).sku("SKU-LOW").productName("Milk")
@@ -99,9 +101,10 @@ class ReplenishmentServiceTest {
         RestockSubscriptionRepository subRepo = Mockito.mock(RestockSubscriptionRepository.class);
         StringRedisTemplate redis = Mockito.mock(StringRedisTemplate.class);
         SimpMessagingTemplate ws = Mockito.mock(SimpMessagingTemplate.class);
+        JdbcTemplate jdbc = Mockito.mock(JdbcTemplate.class);
 
         ReplenishmentService svc = new ReplenishmentService(
-                poRepo, invRepo, batchRepo, ledgerRepo, supRepo, spRepo, subRepo, redis, ws);
+                poRepo, invRepo, batchRepo, ledgerRepo, supRepo, spRepo, subRepo, redis, ws, jdbc);
 
         StoreInventory inv = StoreInventory.builder()
                 .storeId(1L).sku("SKU-RACE").productName("Paneer")
@@ -116,8 +119,7 @@ class ReplenishmentServiceTest {
                         .unitCost(new BigDecimal("42.00")).reorderQty(24).minOrderQty(12).build()));
         Mockito.when(supRepo.findById(1L)).thenReturn(Optional.of(
                 Supplier.builder().id(1L).name("Amul").leadTimeMinutes(20).build()));
-        Mockito.when(poRepo.saveAndFlush(any(PurchaseOrder.class)))
-                .thenThrow(new DataIntegrityViolationException("uq_open_po_store_sku"));
+        Mockito.when(jdbc.update(any(String.class), any(Object[].class))).thenReturn(0);
 
         PurchaseOrder result = svc.evaluateAndTriggerReorder(1L, "SKU-RACE", TriggerReason.SALE);
         assertNull(result);
@@ -137,9 +139,10 @@ class ReplenishmentServiceTest {
         ValueOperations<String, String> valueOps = Mockito.mock(ValueOperations.class);
         Mockito.when(redis.opsForValue()).thenReturn(valueOps);
         SimpMessagingTemplate ws = Mockito.mock(SimpMessagingTemplate.class);
+        JdbcTemplate jdbc = Mockito.mock(JdbcTemplate.class);
 
         ReplenishmentService svc = new ReplenishmentService(
-                poRepo, invRepo, batchRepo, ledgerRepo, supRepo, spRepo, subRepo, redis, ws);
+                poRepo, invRepo, batchRepo, ledgerRepo, supRepo, spRepo, subRepo, redis, ws, jdbc);
 
         PurchaseOrder po = PurchaseOrder.builder()
                 .id(7L).poNumber("PO-TEST1234").storeId(1L).supplierId(2L).sku("SKU-MILK")
@@ -157,7 +160,7 @@ class ReplenishmentServiceTest {
         Mockito.when(invRepo.findByStoreIdAndSku(1L, "SKU-MILK")).thenReturn(Optional.of(inv));
         Mockito.when(invRepo.save(any())).thenAnswer(a -> a.getArgument(0));
         Mockito.when(poRepo.save(any())).thenAnswer(a -> a.getArgument(0));
-        Mockito.when(batchRepo.saveAndFlush(any(InventoryBatch.class))).thenAnswer(a -> a.getArgument(0));
+        Mockito.when(batchRepo.save(any(InventoryBatch.class))).thenAnswer(a -> a.getArgument(0));
         Mockito.when(subRepo.findByStoreIdAndSkuAndNotifiedFalse(1L, "SKU-MILK")).thenReturn(List.of(sub));
         Mockito.when(supRepo.findAll()).thenReturn(List.of(
                 Supplier.builder().id(2L).name("Amul Coldchain").build()));
@@ -171,7 +174,7 @@ class ReplenishmentServiceTest {
         assertEquals(RestockStatus.IDLE, inv.getRestockStatus());
         assertTrue(sub.getNotified());
 
-        Mockito.verify(batchRepo).saveAndFlush(any(InventoryBatch.class));
+        Mockito.verify(batchRepo).save(any(InventoryBatch.class));
         Mockito.verify(ledgerRepo).save(Mockito.argThat((InventoryLedger l) ->
                 l.getMovementType() == MovementType.PURCHASE_RECEIPT && l.getQuantityChange() == 20));
         Mockito.verify(valueOps).set("stock:1:SKU-MILK", "20");

@@ -50,6 +50,14 @@ import {
 } from "lucide-react";
 import { apiFetch, getErrorMessage } from "../api/client";
 import { fetchCategories, fetchProducts } from "../api/catalog";
+import {
+  fetchMyPaymentSummaries,
+  initiateRazorpayPayment,
+  openRazorpayCheckout,
+  verifyRazorpayPayment,
+  type PaymentSummaryDto,
+} from "../api/payments";
+import PaymentStatusBadge from "../components/customer/PaymentStatusBadge";
 import { useStompTopic } from "../hooks/useStompTopic";
 import { useToast } from "../components/Toast";
 import type {
@@ -142,6 +150,8 @@ export default function CustomerPage({
   const [deliveryInstructions, setDeliveryInstructions] = useState("");
   const [address, setAddress] = useState("Set delivery location");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("ONLINE");
+  const [paymentSummaries, setPaymentSummaries] = useState<Record<string, PaymentSummaryDto>>({});
+  const [pendingRetryOrderRef, setPendingRetryOrderRef] = useState<string | null>(null);
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [liveRiderPing, setLiveRiderPing] = useState<RiderLocationEvent | null>(null);
@@ -583,16 +593,65 @@ export default function CustomerPage({
       setCouponInput("");
       setRiderTip(0);
       setView({ kind: "ORDERS" });
-      showToast(
-        created.status === "PLACED"
-          ? `Order ${created.orderReference} placed`
-          : `Order ${created.orderReference} created — complete payment`,
-      );
+
+      if (paymentMethod === "ONLINE" && created.status === "PAYMENT_PENDING") {
+        await launchRazorpayFlow(created.orderReference);
+      } else {
+        showToast(
+          created.status === "PLACED"
+            ? `Order ${created.orderReference} placed`
+            : `Order ${created.orderReference} created — complete payment`,
+        );
+      }
       await refreshAll();
     } catch (err: unknown) {
       setError(getErrorMessage(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const launchRazorpayFlow = async (orderRef: string) => {
+    try {
+      const init = await initiateRazorpayPayment(orderRef);
+      await openRazorpayCheckout(init, {
+        onSuccess: async (resp) => {
+          try {
+            await verifyRazorpayPayment({
+              orderReference: orderRef,
+              razorpayOrderId: resp.razorpay_order_id,
+              razorpayPaymentId: resp.razorpay_payment_id,
+              razorpaySignature: resp.razorpay_signature,
+            });
+            setPendingRetryOrderRef(null);
+            showToast(`Payment verified — ${orderRef} placed`);
+            await refreshAll();
+          } catch (vErr: unknown) {
+            setPendingRetryOrderRef(orderRef);
+            setError(getErrorMessage(vErr));
+          }
+        },
+        onDismiss: () => {
+          setPendingRetryOrderRef(orderRef);
+          showToast("Payment cancelled — retry or switch to COD in Orders");
+        },
+        onFailure: (msg) => {
+          setPendingRetryOrderRef(orderRef);
+          setError(msg);
+        },
+      });
+      fetchMyPaymentSummaries()
+        .then((list) => {
+          const map: Record<string, PaymentSummaryDto> = {};
+          list.forEach((s) => {
+            map[s.orderReference] = s;
+          });
+          setPaymentSummaries(map);
+        })
+        .catch(() => {});
+    } catch (err: unknown) {
+      setPendingRetryOrderRef(orderRef);
+      setError(`${getErrorMessage(err)} — You can retry payment or switch to Cash on Delivery (COD).`);
     }
   };
 
@@ -1242,6 +1301,33 @@ export default function CustomerPage({
                         </span>
                       )}
                     </div>
+                    <PaymentStatusBadge
+                      summary={paymentSummaries[o.orderReference]}
+                      fallbackTxnId={o.paymentTransactionId}
+                    />
+                    {(o.status === "PAYMENT_PENDING" || pendingRetryOrderRef === o.orderReference) &&
+                      o.paymentMethod === "ONLINE" && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => void launchRazorpayFlow(o.orderReference)}
+                            className="btn-tactile h-7 px-3 rounded-full apple-btn-primary text-[11px] font-semibold cursor-pointer"
+                          >
+                            Retry payment
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPaymentMethod("COD");
+                              setPendingRetryOrderRef(null);
+                              setCartOpen(true);
+                            }}
+                            className="btn-tactile h-7 px-3 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] text-[11px] font-semibold cursor-pointer"
+                          >
+                            Switch to COD
+                          </button>
+                        </div>
+                      )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3">

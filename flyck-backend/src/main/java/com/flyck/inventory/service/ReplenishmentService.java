@@ -10,12 +10,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -63,6 +63,7 @@ public class ReplenishmentService {
     private final RestockSubscriptionRepository restockSubRepo;
     private final StringRedisTemplate redisTemplate;
     private final SimpMessagingTemplate messagingTemplate;
+    private final JdbcTemplate jdbcTemplate;
 
     /**
      * Inbound-aware reorder check: evaluates (nonExpiredAvailable + openPoRemaining) <= reorderLevel.
@@ -106,40 +107,39 @@ public class ReplenishmentService {
         String poNum = "PO-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         LocalDateTime eta = LocalDateTime.now().plusMinutes(leadMinutes);
 
-        PurchaseOrder po = PurchaseOrder.builder()
-                .poNumber(poNum)
-                .storeId(storeId)
-                .supplierId(supplierId)
-                .sku(sku)
-                .orderedQuantity(orderQty)
-                .receivedQty(0)
-                .unitCost(unitCost)
-                .expectedEta(eta)
-                .triggerReason(reason)
-                .status(PoStatus.AUTO_CREATED)
-                .build();
-
-        try {
-            PurchaseOrder saved = poRepo.saveAndFlush(po);
-            item.setRestockStatus(RestockStatus.PO_GENERATED);
-            inventoryRepo.save(item);
-
-            broadcastRestockEvent(new RestockEventPayload(
-                    "PO_AUTO_CREATED",
-                    storeId,
-                    sku,
-                    item.getAvailableStock(),
-                    saved.getPoNumber(),
-                    RestockStatus.PO_GENERATED.name(),
-                    eta
-            ));
-            log.warn("AUTO-RESTOCK TRIGGERED: {} ({}) Store {} SKU {} effective={} open={} reorder={}",
-                    saved.getPoNumber(), reason, storeId, sku, effectiveAvailable, openPoRemaining, item.getReorderLevel());
-            return saved;
-        } catch (DataIntegrityViolationException ex) {
+        LocalDateTime now = LocalDateTime.now();
+        int inserted = jdbcTemplate.update(
+                """
+                INSERT INTO purchase_orders (
+                    po_number, store_id, supplier_id, sku, ordered_quantity, received_qty,
+                    unit_cost, expected_eta, trigger_reason, status, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT DO NOTHING
+                """,
+                poNum, storeId, supplierId, sku, orderQty,
+                unitCost, eta, reason.name(), PoStatus.AUTO_CREATED.name(), now, now);
+        if (inserted == 0) {
             log.debug("Skipped duplicate open PO for store {} SKU {} ({})", storeId, sku, reason);
             return null;
         }
+
+        PurchaseOrder saved = poRepo.findByPoNumber(poNum).orElse(null);
+        item.setRestockStatus(RestockStatus.PO_GENERATED);
+        inventoryRepo.save(item);
+
+        broadcastRestockEvent(new RestockEventPayload(
+                "PO_AUTO_CREATED",
+                storeId,
+                sku,
+                item.getAvailableStock(),
+                poNum,
+                RestockStatus.PO_GENERATED.name(),
+                eta
+        ));
+        log.warn("AUTO-RESTOCK TRIGGERED: {} ({}) Store {} SKU {} effective={} open={} reorder={}",
+                poNum, reason, storeId, sku, effectiveAvailable, openPoRemaining, item.getReorderLevel());
+        return saved;
     }
 
     @Transactional
@@ -302,7 +302,7 @@ public class ReplenishmentService {
         long daysOut = Math.max(0, ChronoUnit.DAYS.between(LocalDate.now(), req.expiryDate()));
         String baseTag = (req.ripenessTag() != null && !req.ripenessTag().isBlank())
                 ? req.ripenessTag().trim()
-                : "Fresh (" + daysOut + "d) • " + suffix;
+                : "Fresh (" + daysOut + "d) • " + batchCode;
 
         InventoryBatch freshBatch = InventoryBatch.builder()
                 .storeId(po.getStoreId())
@@ -314,13 +314,7 @@ public class ReplenishmentService {
                 .reservedQuantity(0)
                 .unitCost(effectiveCost)
                 .build();
-        try {
-            batchRepo.saveAndFlush(freshBatch);
-        } catch (DataIntegrityViolationException ex) {
-            // Same (store, sku, expiry_date, ripeness_tag) already exists — append unique code suffix
-            freshBatch.setRipenessTag(baseTag + " #" + UUID.randomUUID().toString().substring(0, 3).toUpperCase());
-            batchRepo.save(freshBatch);
-        }
+        batchRepo.save(freshBatch);
 
         inv.setAvailableStock(inv.getAvailableStock() + req.receivedQty());
         boolean fullyReceived = newReceivedTotal >= po.getOrderedQuantity();

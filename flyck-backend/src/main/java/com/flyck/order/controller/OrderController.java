@@ -32,6 +32,10 @@ import com.flyck.order.dto.PaymentWebhookRequest;
 import com.flyck.order.entity.Order;
 import com.flyck.order.repository.OrderRepository;
 import com.flyck.order.service.OrderService;
+import com.flyck.payment.dto.PaymentDtos.OnlinePaymentInitResponse;
+import com.flyck.payment.dto.PaymentDtos.PaymentSummaryDto;
+import com.flyck.payment.dto.PaymentDtos.VerifyRazorpayPaymentRequest;
+import com.flyck.payment.service.PaymentService;
 import com.flyck.realtime.service.OsrmRoutingService;
 import com.flyck.realtime.service.OsrmRoutingService.StreetRouteResponse;
 import com.flyck.store.entity.DarkStore;
@@ -51,6 +55,7 @@ public class OrderController {
     private final OrderRepository orderRepo;
     private final DarkStoreRepository storeRepo;
     private final OsrmRoutingService osrmRoutingService;
+    private final PaymentService paymentService;
     private final Environment environment;
     private final Gson gson = new Gson();
 
@@ -65,7 +70,16 @@ public class OrderController {
             OrderRepository orderRepo,
             DarkStoreRepository storeRepo,
             OsrmRoutingService osrmRoutingService) {
-        this(orderService, orderRepo, storeRepo, osrmRoutingService, null);
+        this(orderService, orderRepo, storeRepo, osrmRoutingService, null, null);
+    }
+
+    public OrderController(
+            OrderService orderService,
+            OrderRepository orderRepo,
+            DarkStoreRepository storeRepo,
+            OsrmRoutingService osrmRoutingService,
+            Environment environment) {
+        this(orderService, orderRepo, storeRepo, osrmRoutingService, null, environment);
     }
 
     @Autowired
@@ -74,11 +88,13 @@ public class OrderController {
             OrderRepository orderRepo,
             DarkStoreRepository storeRepo,
             OsrmRoutingService osrmRoutingService,
+            PaymentService paymentService,
             Environment environment) {
         this.orderService = orderService;
         this.orderRepo = orderRepo;
         this.storeRepo = storeRepo;
         this.osrmRoutingService = osrmRoutingService;
+        this.paymentService = paymentService;
         this.environment = environment;
     }
 
@@ -152,6 +168,37 @@ public class OrderController {
     public ResponseEntity<?> paymentWebhook(String providedSecret, String idempotencyKey, PaymentWebhookRequest req) {
         byte[] raw = gson.toJson(req).getBytes(StandardCharsets.UTF_8);
         return paymentWebhookRaw(null, null, providedSecret, idempotencyKey, raw);
+    }
+
+    @PostMapping("/{orderRef}/payment/initiate")
+    public ResponseEntity<OnlinePaymentInitResponse> initiateOnlinePayment(
+            @PathVariable String orderRef,
+            @RequestAttribute("userId") Long customerId) {
+        Order order = orderRepo.findByOrderReference(orderRef)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderRef));
+        if (!order.getCustomerId().equals(customerId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        return ResponseEntity.ok(paymentService.initiateOnlinePayment(order));
+    }
+
+    @PostMapping("/{orderRef}/payment/verify")
+    public ResponseEntity<CustomerOrderResponse> verifyOnlinePayment(
+            @PathVariable String orderRef,
+            @RequestAttribute("userId") Long customerId,
+            @Valid @RequestBody VerifyRazorpayPaymentRequest req) {
+        if (!orderRef.equals(req.orderReference())) {
+            throw new IllegalArgumentException("Order reference mismatch");
+        }
+        return ResponseEntity.ok(CustomerOrderResponse.from(paymentService.verifyCheckoutCallback(customerId, req)));
+    }
+
+    @GetMapping("/payments/summary")
+    public List<PaymentSummaryDto> getMyPaymentSummaries(@RequestAttribute("userId") Long customerId) {
+        List<String> refs = orderService.getCustomerOrders(customerId).stream()
+                .map(Order::getOrderReference)
+                .toList();
+        return paymentService.getPaymentSummaries(refs);
     }
 
     @PostMapping("/{orderRef}/cancel")

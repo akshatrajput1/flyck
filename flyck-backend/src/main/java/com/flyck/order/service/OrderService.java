@@ -57,6 +57,7 @@ import com.flyck.order.entity.OrderItem.PickItemStatus;
 import com.flyck.order.entity.ProcessedWebhookEvent;
 import com.flyck.order.repository.OrderRepository;
 import com.flyck.order.repository.ProcessedWebhookEventRepository;
+import com.flyck.payment.service.PaymentService;
 import com.flyck.realtime.service.OrderEventPublisher;
 import com.flyck.storage.MediaStorageService;
 import com.flyck.store.dto.StoreCatalogItemDto;
@@ -92,6 +93,7 @@ public class OrderService {
     private final PricingService pricingService;
     private final PricingEngineService pricingEngineService;
     private final MediaStorageService mediaStorageService;
+    private final PaymentService paymentService;
     private final StringRedisTemplate redisTemplate;
 
     @Transactional
@@ -376,6 +378,21 @@ public class OrderService {
         }
 
         String cancelReason = (reason != null && !reason.isBlank()) ? reason : "Cancelled by customer";
+        return cancelOrderUnified(orderRef, cancelReason);
+    }
+
+    /**
+     * Single transactional cancellation & refund path used by Customer API, Admin,
+     * Support Agent, and Payment Reconciliation Sweeper.
+     */
+    @Transactional
+    public Order cancelOrderUnified(String orderRef, String reason) {
+        Order order = orderRepo.lockByOrderReference(orderRef)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderRef));
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            return order;
+        }
+        String cancelReason = (reason != null && !reason.isBlank()) ? reason : "Order cancelled";
         if (order.getStatus() == OrderStatus.PAYMENT_PENDING) {
             inventoryService.releaseOrderReservations(orderRef, cancelReason);
         } else {
@@ -383,8 +400,14 @@ public class OrderService {
         }
 
         if (order.getPaymentStatus() == PaymentStatus.PAID) {
-            order.setPaymentStatus(PaymentStatus.REFUNDED);
-            order.setRefundedAmount(order.getTotalAmount());
+            var refund = paymentService.initiateRefundForOrder(order, cancelReason);
+            if (refund != null && refund.getStatus() == com.flyck.payment.entity.PaymentRefund.RefundStatus.PROCESSED) {
+                order.setPaymentStatus(PaymentStatus.REFUNDED);
+                order.setRefundedAmount(order.getTotalAmount());
+            } else if (refund == null) {
+                order.setPaymentStatus(PaymentStatus.REFUNDED);
+                order.setRefundedAmount(order.getTotalAmount());
+            }
         } else if (order.getPaymentStatus() == PaymentStatus.PENDING) {
             order.setPaymentStatus(PaymentStatus.FAILED);
         }
@@ -718,25 +741,8 @@ public class OrderService {
         }
     }
 
-    @Scheduled(fixedDelay = 30000)
-    @Transactional
-    public void cancelExpiredUnpaidOrders() {
-        List<Order> staleOrders = orderRepo.findByStatusAndCreatedAtBefore(
-                OrderStatus.PAYMENT_PENDING, LocalDateTime.now().minusMinutes(5)
-        );
-        for (Order order : staleOrders) {
-            order.setStatus(OrderStatus.CANCELLED);
-            order.setPaymentStatus(PaymentStatus.FAILED);
-            order.setCancellationReason("Unpaid order expired after 5-minute checkout window");
-            orderRepo.save(order);
-            inventoryService.releaseOrderReservations(
-                    order.getOrderReference(),
-                    "Unpaid order expired after 5-minute checkout window"
-            );
-            eventPublisher.publishOrderUpdate(order);
-            log.info("Cancelled unpaid expired order {}", order.getOrderReference());
-        }
-    }
+    // Expired PAYMENT_PENDING orders are reconciled and cancelled via PaymentReconciliationJob
+    // using the single transactional cancelOrderUnified(...) path.
 
     private List<Long> findNearestOnlineRiderIds(double storeLng, double storeLat, double radiusKm) {
         try {
