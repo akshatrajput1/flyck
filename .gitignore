@@ -31,3 +31,6 @@ Thumbs.db
 e2e-artifacts/
 
 _chunks/
+
+__pycache__/
+*.py[cod]
