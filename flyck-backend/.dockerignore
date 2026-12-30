@@ -1,0 +1,11 @@
+target/
+uploads/
+.env
+.env.*
+!.env.example
+*.log
+codebase_snapshot.txt
+startup-error.log
+.git/
+.vscode/
+.idea/

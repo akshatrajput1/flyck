@@ -19,11 +19,37 @@ public class CatalogDatabaseInitializer {
     @PostConstruct
     void initIndexes() {
         try {
-            jdbcTemplate.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm");
-            pgTrgmEnabled = true;
+            Boolean exists = jdbcTemplate.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm')",
+                    Boolean.class
+            );
+            pgTrgmEnabled = Boolean.TRUE.equals(exists);
         } catch (Exception ex) {
             pgTrgmEnabled = false;
-            log.warn("pg_trgm extension unavailable ({}); falling back to ILIKE search.", ex.getMessage());
+        }
+
+        if (!pgTrgmEnabled) {
+            try {
+                jdbcTemplate.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm");
+                pgTrgmEnabled = true;
+            } catch (Exception ex) {
+                pgTrgmEnabled = false;
+                log.warn("pg_trgm extension unavailable ({}); falling back to ILIKE search.", ex.getMessage());
+            }
+        }
+
+        // Flyway owns schema & index DDL; only apply fallback statements if key index is absent.
+        try {
+            Boolean idxExists = jdbcTemplate.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'idx_products_cat_slug')",
+                    Boolean.class
+            );
+            if (Boolean.TRUE.equals(idxExists)) {
+                log.info("Catalog indexes already managed (Flyway/DB); pg_trgm={}.", pgTrgmEnabled);
+                return;
+            }
+        } catch (Exception ignored) {
+            // fall through to idempotent DDL
         }
 
         ListStatements.apply(jdbcTemplate, pgTrgmEnabled);

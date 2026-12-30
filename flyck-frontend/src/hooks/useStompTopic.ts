@@ -3,8 +3,19 @@ import { Client, type StompSubscription } from "@stomp/stompjs";
 import type { RiderLocationPing } from "../types/tracking";
 import { getAccessToken } from "../api/client";
 
-const WS_URL =
-  import.meta.env.VITE_WS_URL || "ws://localhost:8080/ws";
+function resolveWsUrl(): string {
+  const configured = import.meta.env.VITE_WS_URL as string | undefined;
+  if (configured && configured.trim()) {
+    return configured.trim();
+  }
+  if (import.meta.env.DEV) {
+    return "ws://localhost:8080/ws";
+  }
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${window.location.host}/ws`;
+}
+
+const WS_URL = resolveWsUrl();
 
 function readStoredToken(): string | null {
   return getAccessToken();

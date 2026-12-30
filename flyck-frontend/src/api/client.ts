@@ -1,6 +1,10 @@
+const DEFAULT_API_BASE = import.meta.env.DEV
+  ? "http://localhost:8080/api/v1"
+  : "/api/v1";
+
 const API_BASE =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ||
-  "http://localhost:8080/api/v1";
+  DEFAULT_API_BASE;
 
 export const SERVER_ROOT = API_BASE.replace(/\/api\/v1$/, "");
 

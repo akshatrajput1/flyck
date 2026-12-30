@@ -1,0 +1,60 @@
+# Production override: enforces non-blank required secrets & runs full stack behind Nginx.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+services:
+  postgres:
+    environment:
+      POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME is required in prod}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required in prod}
+    ports: []
+
+  redis:
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD is required in prod}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required in prod}
+    ports: []
+
+  flyck-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: flyck-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres:5432/flyck_db
+      DB_USERNAME: ${DB_USERNAME:?DB_USERNAME is required in prod}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required in prod}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required in prod}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required in prod}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?PAYMENT_WEBHOOK_SECRET is required in prod}
+      MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:?MEDIA_SIGNING_SECRET is required in prod}
+      FLYCK_CORS_ALLOWED_ORIGINS: ${FLYCK_CORS_ALLOWED_ORIGINS:?FLYCK_CORS_ALLOWED_ORIGINS is required in prod}
+      FLYCK_DEMO: "false"
+      FLYCK_SEED_CATALOG: "false"
+      FLYCK_SECURE_COOKIES: "true"
+      MEDIA_PUBLIC_ORIGIN: ${MEDIA_PUBLIC_ORIGIN:-}
+
+  flyck-frontend:
+    build:
+      context: ../flyck-frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api/v1}
+        VITE_WS_URL: ${VITE_WS_URL:-}
+        VITE_MEDIA_BASE_URL: ${VITE_MEDIA_BASE_URL:-/images/products}
+        VITE_OSRM_URL: ${VITE_OSRM_URL:-https://router.project-osrm.org}
+        VITE_DEMO_MODE: "false"
+    container_name: flyck-frontend
+    restart: unless-stopped
+    depends_on:
+      flyck-backend:
+        condition: service_healthy
+    ports:
+      - "80:8080"
