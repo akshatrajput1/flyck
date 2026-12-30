@@ -17,4 +17,6 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     List<Product> findByVariantGroupIdOrderBySellingPriceAsc(String variantGroupId);
 
     List<Product> findBySkuIn(Collection<String> skus);
+
+    List<Product> findTop10ByNameContainingIgnoreCaseOrderByNameAsc(String namePart);
 }

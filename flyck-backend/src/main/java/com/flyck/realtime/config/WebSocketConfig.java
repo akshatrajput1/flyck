@@ -37,6 +37,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private static final Pattern STORE_TOPIC = Pattern.compile("^/topic/stores/(\\d+)/orders$");
     private static final Pattern STORE_INVENTORY_TOPIC = Pattern.compile("^/topic/stores/(\\d+)/inventory$");
     private static final Pattern ADMIN_REPLENISHMENT_TOPIC = Pattern.compile("^/topic/admin/replenishment$");
+    private static final Pattern ADMIN_SUPPORT_TOPIC = Pattern.compile("^/topic/admin/support$");
     private static final Pattern ORDER_TOPIC = Pattern.compile("^/topic/orders/([A-Za-z0-9-]+)(/location)?$");
     private static final Pattern CART_TOPIC = Pattern.compile("^/topic/cart\\.([A-Za-z0-9_-]+)$");
     private static final Pattern RIDER_PING_APP = Pattern.compile("^/app/rider/([A-Za-z0-9-]+)/ping$");
@@ -156,6 +157,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         }
 
         if (ADMIN_REPLENISHMENT_TOPIC.matcher(destination).matches()) {
+            return "ADMIN".equals(role);
+        }
+
+        if (ADMIN_SUPPORT_TOPIC.matcher(destination).matches()) {
             return "ADMIN".equals(role);
         }
 

@@ -88,6 +88,24 @@ public class SupportTicket {
     private String riskTier; // LOW | MEDIUM | HIGH
     private Boolean requiresVideoChallenge;
 
+    // AI support agent triage + linked chat transcript (V10)
+    @Column(length = 500)
+    private String aiSummary;
+
+    @Column(length = 64)
+    private String aiIntent;
+
+    @Column(length = 16)
+    private String aiPriority; // LOW | MEDIUM | HIGH
+
+    @Column(length = 64)
+    private String riskFlag;
+
+    @Column(columnDefinition = "TEXT")
+    private String toolTraceJson;
+
+    private Long chatSessionId;
+
     private LocalDateTime createdAt;
 
     @PrePersist

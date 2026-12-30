@@ -46,10 +46,19 @@ export async function apiFetch<T>(
   const data: unknown = text ? JSON.parse(text) : null;
 
   if (!res.ok) {
-    const errObj = data as { error?: string; details?: string } | null;
-    throw new Error(
+    const errObj = data as {
+      error?: string;
+      details?: string;
+      retryAfterSeconds?: number;
+    } | null;
+    const error = new Error(
       errObj?.error || errObj?.details || `Request failed (${res.status})`,
-    );
+    ) as Error & { status?: number; retryAfterSeconds?: number };
+    error.status = res.status;
+    if (typeof errObj?.retryAfterSeconds === "number") {
+      error.retryAfterSeconds = errObj.retryAfterSeconds;
+    }
+    throw error;
   }
 
   return data as T;

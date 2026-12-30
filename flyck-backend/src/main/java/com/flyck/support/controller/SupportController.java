@@ -1,6 +1,8 @@
 package com.flyck.support.controller;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -29,15 +31,21 @@ import com.flyck.order.entity.Order.PaymentStatus;
 import com.flyck.order.entity.OrderItem;
 import com.flyck.order.entity.OrderItem.PickItemStatus;
 import com.flyck.order.repository.OrderRepository;
+import com.flyck.order.service.OrderService;
 import com.flyck.payment.entity.PaymentRefund;
 import com.flyck.payment.service.PaymentService;
 import com.flyck.storage.MediaStorageService;
+import com.flyck.support.dto.SupportChatDtos.AdminTicketView;
+import com.flyck.support.dto.SupportChatDtos.TranscriptMessage;
+import com.flyck.support.entity.SupportChatMessage;
 import com.flyck.support.entity.SupportTicket;
 import com.flyck.support.entity.SupportTicket.IssueType;
 import com.flyck.support.entity.SupportTicket.TicketStatus;
+import com.flyck.support.repository.SupportChatMessageRepository;
 import com.flyck.support.repository.SupportTicketRepository;
 import com.flyck.support.service.ImageForensicsService;
 import com.flyck.support.service.ImageForensicsService.ForensicAuditReport;
+import com.flyck.support.service.SupportEventPublisher;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
@@ -64,6 +72,15 @@ public class SupportController {
 
     @Autowired(required = false)
     private PaymentService paymentService;
+
+    @Autowired(required = false)
+    private OrderService orderService;
+
+    @Autowired(required = false)
+    private SupportEventPublisher supportEventPublisher;
+
+    @Autowired(required = false)
+    private SupportChatMessageRepository chatMessageRepo;
 
     @Autowired(required = false)
     private Environment environment;
@@ -235,6 +252,7 @@ public class SupportController {
         });
         // transactionTemplate.execute has already committed; the Razorpay call runs outside the DB transaction.
         dispatchStagedRefundQuietly(stagedRefundId.get());
+        publishTicketEvent("TICKET_CREATED", created);
         return created;
     }
 
@@ -272,8 +290,42 @@ public class SupportController {
 
     @GetMapping("/admin/support/tickets")
     @PreAuthorize("hasRole('ADMIN')")
-    public List<SupportTicket> getAllTickets() {
-        return ticketRepo.findAllByOrderByCreatedAtDesc();
+    public List<AdminTicketView> getAllTickets() {
+        return ticketRepo.findAllByOrderByCreatedAtDesc().stream()
+                .map(t -> AdminTicketView.from(t, transcriptPreview(t.getChatSessionId())))
+                .toList();
+    }
+
+    private List<TranscriptMessage> transcriptPreview(Long chatSessionId) {
+        if (chatSessionId == null || chatMessageRepo == null) {
+            return List.of();
+        }
+        try {
+            List<SupportChatMessage> recent = chatMessageRepo.findTop8BySessionIdOrderByIdDesc(chatSessionId);
+            if (recent == null || recent.isEmpty()) {
+                return List.of();
+            }
+            List<SupportChatMessage> chronological = new ArrayList<>(recent);
+            Collections.reverse(chronological);
+            return chronological.stream()
+                    .filter(m -> m.getRole() == SupportChatMessage.MessageRole.USER
+                            || m.getRole() == SupportChatMessage.MessageRole.ASSISTANT)
+                    .map(m -> new TranscriptMessage(
+                            m.getRole().name(),
+                            truncate(m.getContent(), 240),
+                            m.getCreatedAt() != null ? m.getCreatedAt().toString() : null))
+                    .toList();
+        } catch (RuntimeException ex) {
+            log.warn("Transcript preview unavailable for chat session {}: {}", chatSessionId, ex.getMessage());
+            return List.of();
+        }
+    }
+
+    private static String truncate(String value, int max) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
     @PostMapping("/admin/support/tickets/{ticketRef}/resolve")
@@ -322,7 +374,14 @@ public class SupportController {
             // Dispatch only after the DB transaction commits; gateway failures never roll back the ticket.
             AfterCommit.run(() -> dispatchStagedRefundQuietly(refundId));
         }
+        publishTicketEvent("TICKET_RESOLVED", saved);
         return saved;
+    }
+
+    private void publishTicketEvent(String type, SupportTicket ticket) {
+        if (supportEventPublisher != null) {
+            supportEventPublisher.publishTicketEvent(type, ticket);
+        }
     }
 
     private record StagedRefund(Long refundId) {
@@ -347,6 +406,11 @@ public class SupportController {
     private StagedRefund stageSupportRefund(Order order, BigDecimal amount, String eventKey, String reason) {
         if (amount == null || amount.signum() <= 0) {
             return new StagedRefund(null);
+        }
+        // CP5 single safe pipeline: OrderService.stagePartialRefundOrLocalBookkeeping handles
+        // real gateway staging plus local dev/COD bookkeeping identically for every caller.
+        if (orderService != null) {
+            return new StagedRefund(orderService.stageSupportPartialRefund(order, amount, eventKey, reason));
         }
         if (order.getPaymentStatus() == PaymentStatus.PAID && paymentService != null) {
             PaymentRefund staged = paymentService.stagePartialRefund(

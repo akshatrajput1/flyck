@@ -1,19 +1,45 @@
 import { useEffect, useState, useCallback } from "react";
-import { CheckCircle2, XCircle, Image as ImageIcon, Video } from "lucide-react";
+import {
+  CheckCircle2,
+  XCircle,
+  Image as ImageIcon,
+  Video,
+  Radio,
+  MessageSquare,
+  ShieldAlert,
+  CheckCheck,
+} from "lucide-react";
 import { apiFetch, getErrorMessage } from "../api/client";
+import { useStompTopic } from "../hooks/useStompTopic";
 import { useToast } from "../components/Toast";
 import AnimatedNumber from "../components/ui/AnimatedNumber";
 import HoldToConfirmButton from "../components/ui/HoldToConfirmButton";
 import ReplenishmentPanel from "../components/admin/ReplenishmentPanel";
-import type { AdminDashboardMetrics, Coupon, DarkStore, SupportTicket } from "../types/flyck";
+import type {
+  AdminDashboardMetrics,
+  AdminSupportEvent,
+  AdminSupportTicket,
+  Coupon,
+  DarkStore,
+} from "../types/flyck";
+
+type TicketAction = "APPROVE" | "RESOLVE" | "REJECT";
+
+function priorityBadgeClass(priority?: string | null): string {
+  const p = (priority ?? "").toUpperCase();
+  if (p === "HIGH") return "bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)]";
+  if (p === "MEDIUM") return "bg-[var(--flyck-warn-soft)] text-[var(--flyck-warn)]";
+  return "bg-[var(--flyck-studio)] text-[var(--flyck-text-secondary)]";
+}
 
 export default function AdminPage() {
   const { showToast } = useToast();
-  const [activeTab, setActiveTab] = useState<"overview" | "replenishment">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "replenishment" | "support">("overview");
   const [metrics, setMetrics] = useState<AdminDashboardMetrics | null>(null);
   const [stores, setStores] = useState<DarkStore[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
-  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [tickets, setTickets] = useState<AdminSupportTicket[]>([]);
+  const [liveEvent, setLiveEvent] = useState<AdminSupportEvent | null>(null);
   const [surgeDraft, setSurgeDraft] = useState<Record<number, string>>({});
   const [refundDraft, setRefundDraft] = useState<Record<string, string>>({});
   const [newCoupon, setNewCoupon] = useState({
@@ -28,13 +54,22 @@ export default function AdminPage() {
   const [importSummary, setImportSummary] = useState("");
   const [error, setError] = useState("");
 
+  const refreshTickets = useCallback(async () => {
+    try {
+      const tk = await apiFetch<AdminSupportTicket[]>("/admin/support/tickets");
+      setTickets(tk);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err));
+    }
+  }, []);
+
   const refreshAll = useCallback(async () => {
     try {
       const [m, st, cp, tk] = await Promise.all([
         apiFetch<AdminDashboardMetrics>("/admin/dashboard"),
         apiFetch<DarkStore[]>("/admin/stores"),
         apiFetch<Coupon[]>("/coupons"),
-        apiFetch<SupportTicket[]>("/admin/support/tickets"),
+        apiFetch<AdminSupportTicket[]>("/admin/support/tickets"),
       ]);
       setMetrics(m);
       setStores(st);
@@ -52,7 +87,7 @@ export default function AdminPage() {
       apiFetch<AdminDashboardMetrics>("/admin/dashboard"),
       apiFetch<DarkStore[]>("/admin/stores"),
       apiFetch<Coupon[]>("/coupons"),
-      apiFetch<SupportTicket[]>("/admin/support/tickets"),
+      apiFetch<AdminSupportTicket[]>("/admin/support/tickets"),
     ])
       .then(([m, st, cp, tk]) => {
         if (!active) return;
@@ -70,6 +105,21 @@ export default function AdminPage() {
     };
   }, []);
 
+  // Live support-queue stream; falls back to polling only while the STOMP socket is down.
+  const { connected: supportStreamConnected } = useStompTopic<AdminSupportEvent>(
+    "/topic/admin/support",
+    (evt) => {
+      setLiveEvent(evt);
+      void refreshTickets();
+    },
+  );
+
+  useEffect(() => {
+    if (supportStreamConnected) return;
+    const interval = window.setInterval(() => void refreshTickets(), 10000);
+    return () => window.clearInterval(interval);
+  }, [supportStreamConnected, refreshTickets]);
+
   const updateStoreOps = async (store: DarkStore, open: boolean, surgeFee: number) => {
     try {
       await apiFetch(`/admin/stores/${store.id}/operations`, {
@@ -83,15 +133,22 @@ export default function AdminPage() {
     }
   };
 
-  const handleResolveTicket = async (ticket: SupportTicket, approveRefund: boolean) => {
+  const handleResolveTicket = async (ticket: AdminSupportTicket, action: TicketAction) => {
     const amt = Math.max(0, Number(refundDraft[ticket.ticketRef] ?? "50") || 0);
+    const approveRefund = action === "APPROVE";
+    const resolutionNote =
+      action === "APPROVE"
+        ? `Approved ₹${amt} refund`
+        : action === "RESOLVE"
+          ? "Resolved without refund"
+          : "Declined after review";
     try {
       await apiFetch(`/admin/support/tickets/${ticket.ticketRef}/resolve`, {
         method: "POST",
         body: JSON.stringify({
           approveRefund,
           refundAmount: approveRefund ? amt : 0,
-          resolutionNote: approveRefund ? `Approved ₹${amt} refund` : "Declined after review",
+          resolutionNote,
         }),
       });
       showToast(`Resolved ${ticket.ticketRef}`);
@@ -174,12 +231,192 @@ export default function AdminPage() {
           >
             Replenishment &amp; POs
           </button>
+          <button
+            role="tab"
+            type="button"
+            aria-selected={activeTab === "support"}
+            onClick={() => setActiveTab("support")}
+            className={`btn-tactile h-8 px-4 rounded-full text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 ${
+              activeTab === "support"
+                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            }`}
+          >
+            Support Queue
+            {tickets.filter((tk) => tk.status === "OPEN" || tk.status === "VIDEO_CHALLENGE_REQUIRED").length > 0 && (
+              <span className="tabular-nums text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--flyck-danger)] text-white">
+                {tickets.filter((tk) => tk.status === "OPEN" || tk.status === "VIDEO_CHALLENGE_REQUIRED").length}
+              </span>
+            )}
+          </button>
         </div>
       </div>
 
-      {activeTab === "replenishment" ? (
-        <ReplenishmentPanel />
-      ) : (
+      {activeTab === "replenishment" && <ReplenishmentPanel />}
+
+      {activeTab === "support" && (
+        <>
+          {error && (
+            <div role="alert" className="p-3.5 rounded-[14px] bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)] text-xs font-medium">
+              {error}
+            </div>
+          )}
+          <section className="apple-card rounded-[20px] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-[var(--flyck-text)] inline-flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-[var(--flyck-accent-text)]" />
+                  Support Queue ({tickets.length})
+                </h2>
+                <p className="text-xs text-[var(--flyck-text-secondary)] mt-0.5">
+                  AI-triaged tickets with forensic evidence and CP5-safe partial refunds.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 text-[11px] font-semibold">
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 h-7 rounded-full border apple-hairline ${
+                    supportStreamConnected
+                      ? "bg-[var(--flyck-success-soft)] text-[var(--flyck-success)]"
+                      : "bg-[var(--flyck-studio)] text-[var(--flyck-text-secondary)]"
+                  }`}
+                >
+                  <Radio className={`w-3 h-3 ${supportStreamConnected ? "animate-pulse" : ""}`} />
+                  {supportStreamConnected ? "Live stream" : "Polling fallback"}
+                </span>
+                {liveEvent && (
+                  <span className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-[var(--flyck-accent-soft)] text-[var(--flyck-accent-text)] max-w-[260px] truncate">
+                    {liveEvent.type.replaceAll("_", " ")} • {liveEvent.ticketRef}
+                  </span>
+                )}
+              </div>
+            </div>
+            {tickets.length === 0 ? (
+              <p className="text-xs text-[var(--flyck-text-secondary)]">No support tickets logged.</p>
+            ) : (
+              <div className="space-y-4 text-xs">
+                {tickets.map((tk) => (
+                  <div key={tk.ticketRef} className="p-4 rounded-[16px] bg-[var(--flyck-studio)] space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-1.5">
+                        <div className="font-semibold text-[var(--flyck-text)] flex flex-wrap items-center gap-2">
+                          <span>
+                            {tk.ticketRef} • {tk.orderReference} • {tk.issueType.replaceAll("_", " ")}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${priorityBadgeClass(tk.aiPriority)}`}
+                          >
+                            {tk.aiPriority ?? "LOW"}
+                          </span>
+                          {tk.riskFlag && tk.riskFlag !== "NONE" && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)]">
+                              <ShieldAlert className="w-3 h-3" /> {tk.riskFlag.replaceAll("_", " ")}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[var(--flyck-text-secondary)] mt-0.5 tabular-nums">
+                          {tk.productName} • Status: {tk.status} • Risk {tk.riskScore ?? 0}/100 ({tk.riskTier ?? "LOW"})
+                          {tk.aiIntent ? ` • Intent: ${tk.aiIntent}` : ""}
+                        </div>
+                        {tk.aiSummary && (
+                          <div className="p-2.5 rounded-[10px] bg-[var(--flyck-surface)] border apple-hairline text-[var(--flyck-text)]">
+                            <span className="font-semibold text-[10px] uppercase tracking-wider text-[var(--flyck-text-secondary)] block mb-0.5">
+                              AI summary
+                            </span>
+                            {tk.aiSummary}
+                          </div>
+                        )}
+                      </div>
+                      {(tk.status === "OPEN" || tk.status === "VIDEO_CHALLENGE_REQUIRED") && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="number"
+                            min="0"
+                            value={refundDraft[tk.ticketRef] ?? "50"}
+                            onChange={(e) => setRefundDraft({ ...refundDraft, [tk.ticketRef]: e.target.value })}
+                            className="input-field w-20 h-8 px-2 rounded-[8px] tabular-nums"
+                            aria-label={`Refund amount for ${tk.ticketRef}`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void handleResolveTicket(tk, "APPROVE")}
+                            className="h-8 px-3 rounded-full apple-btn-primary font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Approve / Refund
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleResolveTicket(tk, "RESOLVE")}
+                            className="h-8 px-3 rounded-full bg-[var(--flyck-surface)] border apple-hairline font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <CheckCheck className="w-3.5 h-3.5" /> Resolve
+                          </button>
+                          <HoldToConfirmButton
+                            label="Hold to reject"
+                            holdingLabel="Keep holding…"
+                            confirmedLabel="Rejected"
+                            icon={<XCircle className="w-3.5 h-3.5" />}
+                            onConfirm={() => void handleResolveTicket(tk, "REJECT")}
+                            className="h-8 px-3"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {tk.transcript && tk.transcript.length > 0 && (
+                      <div className="p-2.5 rounded-[10px] bg-[var(--flyck-surface)] border apple-hairline space-y-1">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--flyck-text-secondary)] inline-flex items-center gap-1">
+                          <MessageSquare className="w-3 h-3" /> Chat transcript preview
+                        </div>
+                        <div className="space-y-1 max-h-40 overflow-y-auto">
+                          {tk.transcript.map((m, idx) => (
+                            <div key={idx} className="text-[11px] leading-snug">
+                              <span className="font-semibold text-[var(--flyck-text-secondary)] mr-1">
+                                {m.role === "USER" ? "Customer" : m.role === "ASSISTANT" ? "Assistant" : m.role}:
+                              </span>
+                              <span className="text-[var(--flyck-text)]">{m.content}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {[
+                        { label: "Catalog", url: tk.catalogPhotoUrl },
+                        { label: "Packed bag", url: tk.packedBagPhotoUrl },
+                        { label: "Delivery", url: tk.deliveryPhotoUrl },
+                        { label: "Claim", url: tk.claimPhotoUrl },
+                      ].map((panel) => (
+                        <div key={panel.label} className="p-2 rounded-[10px] bg-[var(--flyck-surface)] border apple-hairline space-y-1">
+                          <div className="text-[10px] font-semibold text-[var(--flyck-text-secondary)]">{panel.label}</div>
+                          {panel.url ? (
+                            <img src={panel.url} alt={panel.label} className="w-full h-20 object-cover rounded-[6px]" />
+                          ) : (
+                            <div className="h-20 rounded-[6px] bg-[var(--flyck-studio)] flex items-center justify-center text-[var(--flyck-text-muted)]">
+                              <ImageIcon className="w-4 h-4" />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {tk.rotationVideoUrl && (
+                      <div className="space-y-1">
+                        <div className="text-[10px] font-semibold text-[var(--flyck-text-secondary)] inline-flex items-center gap-1">
+                          <Video className="w-3 h-3" /> 3-second rotation video
+                        </div>
+                        <video src={tk.rotationVideoUrl} controls className="w-full max-h-40 rounded-[10px] bg-black" />
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {activeTab === "overview" && (
         <>
 
       {error && (
@@ -335,87 +572,6 @@ export default function AdminPage() {
           </div>
         </section>
       </div>
-
-      <section className="apple-card rounded-[20px] p-5 space-y-4">
-        <h2 className="text-sm font-bold text-[var(--flyck-text)]">
-          Refund Forensic Queue ({tickets.length})
-        </h2>
-        {tickets.length === 0 ? (
-          <p className="text-xs text-[var(--flyck-text-secondary)]">No support tickets logged.</p>
-        ) : (
-          <div className="space-y-4 text-xs">
-            {tickets.map((tk) => (
-              <div key={tk.ticketRef} className="p-4 rounded-[16px] bg-[var(--flyck-studio)] space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-[var(--flyck-text)]">
-                      {tk.ticketRef} • {tk.orderReference} • {tk.issueType.replaceAll("_", " ")}
-                    </div>
-                    <div className="text-[var(--flyck-text-secondary)] mt-0.5 tabular-nums">
-                      {tk.productName} • Status: {tk.status} • Risk {tk.riskScore ?? 0}/100 ({tk.riskTier ?? "LOW"})
-                    </div>
-                  </div>
-                  {(tk.status === "OPEN" || tk.status === "VIDEO_CHALLENGE_REQUIRED") && (
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min="0"
-                        value={refundDraft[tk.ticketRef] ?? "50"}
-                        onChange={(e) => setRefundDraft({ ...refundDraft, [tk.ticketRef]: e.target.value })}
-                        className="input-field w-20 h-8 px-2 rounded-[8px] tabular-nums"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleResolveTicket(tk, true)}
-                        className="h-8 px-3 rounded-full apple-btn-primary font-semibold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Approve
-                      </button>
-                      <HoldToConfirmButton
-                        label="Hold to reject"
-                        holdingLabel="Keep holding…"
-                        confirmedLabel="Rejected"
-                        icon={<XCircle className="w-3.5 h-3.5" />}
-                        onConfirm={() => void handleResolveTicket(tk, false)}
-                        className="h-8 px-3"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[
-                    { label: "Catalog", url: tk.catalogPhotoUrl },
-                    { label: "Packed bag", url: tk.packedBagPhotoUrl },
-                    { label: "Delivery", url: tk.deliveryPhotoUrl },
-                    { label: "Claim", url: tk.claimPhotoUrl },
-                  ].map((panel) => (
-                    <div key={panel.label} className="p-2 rounded-[10px] bg-[var(--flyck-surface)] border apple-hairline space-y-1">
-                      <div className="text-[10px] font-semibold text-[var(--flyck-text-secondary)]">{panel.label}</div>
-                      {panel.url ? (
-                        <img src={panel.url} alt={panel.label} className="w-full h-20 object-cover rounded-[6px]" />
-                      ) : (
-                        <div className="h-20 rounded-[6px] bg-[var(--flyck-studio)] flex items-center justify-center text-[var(--flyck-text-muted)]">
-                          <ImageIcon className="w-4 h-4" />
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                {tk.rotationVideoUrl && (
-                  <div className="space-y-1">
-                    <div className="text-[10px] font-semibold text-[var(--flyck-text-secondary)] inline-flex items-center gap-1">
-                      <Video className="w-3 h-3" /> 3-second rotation video
-                    </div>
-                    <video src={tk.rotationVideoUrl} controls className="w-full max-h-40 rounded-[10px] bg-black" />
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
 
       <section className="apple-card rounded-[20px] p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

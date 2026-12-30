@@ -169,6 +169,7 @@ export default function CustomerPage({
   const [aiModalTab, setAiModalTab] = useState<"DISH" | "GOAL" | null>(null);
   const [sharedCartOpen, setSharedCartOpen] = useState(false);
   const [supportOrder, setSupportOrder] = useState<Order | null>(null);
+  const [supportOpen, setSupportOpen] = useState(false);
   const [detailSlug, setDetailSlug] = useState<string | null>(null);
   const [detailOriginRect, setDetailOriginRect] = useState<DOMRect | null>(null);
 
@@ -1391,7 +1392,10 @@ export default function CustomerPage({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setSupportOrder(o)}
+                          onClick={() => {
+                            setSupportOrder(o);
+                            setSupportOpen(true);
+                          }}
                           className="inline-flex items-center gap-1 font-semibold text-[var(--flyck-text)] underline cursor-pointer"
                         >
                           <LifeBuoy className="w-3.5 h-3.5" /> Refund / Help
@@ -1442,6 +1446,22 @@ export default function CustomerPage({
             </span>
           </button>
         </div>
+      )}
+
+      {/* Floating Help pill: clears the mobile cart CTA (bottom-[72px]) and bottom-right toasts */}
+      {!supportOpen && !cartOpen && (
+        <button
+          type="button"
+          aria-label="Open Flyck Support"
+          onClick={() => {
+            setSupportOrder(null);
+            setSupportOpen(true);
+          }}
+          className="fixed z-[70] right-4 bottom-[132px] md:right-auto md:left-6 md:bottom-6 h-10 pl-3 pr-4 rounded-full apple-sheet-glass border apple-hairline inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--flyck-text)] btn-tactile cursor-pointer"
+          style={{ boxShadow: "var(--shadow-popover)" }}
+        >
+          <LifeBuoy className="w-4 h-4 text-[var(--flyck-accent-text)]" /> Help
+        </button>
       )}
 
       {/* Mobile Bottom Tab Bar */}
@@ -1901,11 +1921,20 @@ export default function CustomerPage({
         </Suspense>
       )}
 
-      {supportOrder && (
+      {supportOpen && (
         <Suspense fallback={null}>
           <SupportModal
             order={supportOrder}
-            onClose={() => setSupportOrder(null)}
+            orders={orders}
+            activeOrderRef={
+              supportOrder?.orderReference ??
+              activeOrder?.orderReference ??
+              null
+            }
+            onClose={() => {
+              setSupportOpen(false);
+              setSupportOrder(null);
+            }}
             onTicketCreated={() => void refreshAll()}
           />
         </Suspense>

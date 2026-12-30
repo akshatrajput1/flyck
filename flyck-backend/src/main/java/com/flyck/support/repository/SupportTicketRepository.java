@@ -29,4 +29,8 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
     boolean existsByOrderReferenceAndSku(String orderReference, String sku);
 
     List<SupportTicket> findByImagePhashIsNotNull();
+
+    java.util.Optional<SupportTicket> findByChatSessionId(Long chatSessionId);
+
+    List<SupportTicket> findByCustomerIdAndOrderReferenceOrderByCreatedAtDesc(Long customerId, String orderReference);
 }

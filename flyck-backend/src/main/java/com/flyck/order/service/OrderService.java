@@ -17,6 +17,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.geo.Circle;
 import org.springframework.data.geo.Distance;
@@ -24,9 +26,7 @@ import org.springframework.data.geo.GeoResults;
 import org.springframework.data.geo.Metrics;
 import org.springframework.data.geo.Point;
 import org.springframework.data.redis.connection.RedisGeoCommands;
-import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.core.env.Profiles;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -35,10 +35,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.flyck.auth.entity.RiderProfile;
 import com.flyck.auth.entity.User;
+import com.flyck.auth.repository.RiderProfileRepository;
 import com.flyck.auth.repository.UserRepository;
 import com.flyck.auth.security.AuthRateLimiter;
 import com.flyck.auth.security.AuthRateLimiter.Decision;
-import com.flyck.auth.repository.RiderProfileRepository;
 import com.flyck.cart.dto.BillPreviewDto;
 import com.flyck.cart.dto.CartQuote;
 import com.flyck.cart.dto.CartQuote.QuotedItem;
@@ -48,11 +48,11 @@ import com.flyck.cart.service.PricingEngineService;
 import com.flyck.cart.service.PricingService;
 import com.flyck.catalog.entity.Product;
 import com.flyck.catalog.repository.ProductRepository;
+import com.flyck.common.exception.RateLimitExceededException;
+import com.flyck.common.tx.AfterCommit;
 import com.flyck.inventory.dto.ReserveRequest;
 import com.flyck.inventory.entity.InventoryBatch;
 import com.flyck.inventory.repository.InventoryBatchRepository;
-import com.flyck.common.exception.RateLimitExceededException;
-import com.flyck.common.tx.AfterCommit;
 import com.flyck.inventory.service.InventoryService;
 import com.flyck.notification.FlyckMailService;
 import com.flyck.order.dto.CheckoutRequest;
@@ -70,8 +70,8 @@ import com.flyck.order.repository.OrderRepository;
 import com.flyck.order.repository.ProcessedWebhookEventRepository;
 import com.flyck.payment.entity.PaymentRefund;
 import com.flyck.payment.service.PaymentService;
-import com.flyck.sharedcart.SharedCartCheckoutGuard;
 import com.flyck.realtime.service.OrderEventPublisher;
+import com.flyck.sharedcart.SharedCartCheckoutGuard;
 import com.flyck.storage.MediaStorageService;
 import com.flyck.store.dto.StoreCatalogItemDto;
 import com.flyck.store.entity.DarkStore;
@@ -1233,6 +1233,15 @@ public class OrderService {
                     refundAmount, order.getOrderReference());
         }
         return null;
+    }
+
+    /**
+     * Public CP5 bridge for Admin Support ticket resolution. Stages a PENDING partial refund
+     * when a real gateway capture exists, otherwise keeps local dev/COD bookkeeping, inside
+     * the caller's transaction. Returns the staged refund id (dispatch happens after commit).
+     */
+    public Long stageSupportPartialRefund(Order order, BigDecimal refundAmount, String eventKey, String reason) {
+        return stagePartialRefundOrLocalBookkeeping(order, refundAmount, eventKey, reason, true);
     }
 
     private void addRefundedAmount(Order order, BigDecimal delta) {

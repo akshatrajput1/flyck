@@ -105,7 +105,214 @@ export interface SupportTicket {
   riskScore?: number | null;
   riskTier?: string | null;
   requiresVideoChallenge?: boolean | null;
+  aiSummary?: string | null;
+  aiIntent?: string | null;
+  aiPriority?: string | null;
+  riskFlag?: string | null;
+  toolTraceJson?: string | null;
+  chatSessionId?: number | null;
   createdAt: string;
+}
+
+export interface SupportTranscriptMessage {
+  role: string;
+  content: string;
+  createdAt?: string | null;
+}
+
+/** Admin Support Queue row: SupportTicket + AI triage fields + transcript preview. */
+export interface AdminSupportTicket {
+  id: number;
+  ticketRef: string;
+  orderReference: string;
+  customerId: number;
+  sku?: string | null;
+  productName?: string | null;
+  issueType: string;
+  description?: string | null;
+  refundAmount: number;
+  status: string;
+  resolutionNote?: string | null;
+  catalogPhotoUrl?: string | null;
+  packedBagPhotoUrl?: string | null;
+  deliveryPhotoUrl?: string | null;
+  claimPhotoKey?: string | null;
+  claimPhotoUrl?: string | null;
+  rotationVideoKey?: string | null;
+  rotationVideoUrl?: string | null;
+  exifDeviceModel?: string | null;
+  exifCapturedAt?: string | null;
+  exifVerified?: boolean | null;
+  imagePhash?: string | null;
+  phashDuplicateFlag?: boolean | null;
+  phashMinDistance?: number | null;
+  aiProvenanceScore?: number | null;
+  aiTamperFlag?: boolean | null;
+  multimodalVerdict?: string | null;
+  riskScore?: number | null;
+  riskTier?: string | null;
+  requiresVideoChallenge?: boolean | null;
+  aiSummary?: string | null;
+  aiIntent?: string | null;
+  aiPriority?: string | null;
+  riskFlag?: string | null;
+  toolTraceJson?: string | null;
+  chatSessionId?: number | null;
+  transcript?: SupportTranscriptMessage[];
+  createdAt: string;
+}
+
+export interface AdminSupportEvent {
+  type: string;
+  ticketRef: string;
+  orderReference?: string | null;
+  customerId?: number | null;
+  priority?: string | null;
+  riskFlag?: string | null;
+  summary?: string | null;
+  status?: string | null;
+  timestamp?: string | null;
+}
+
+export interface SupportPolicySource {
+  topic: string;
+  title: string;
+  score: number;
+}
+
+export interface SupportOrderStatusCard {
+  type: "order_status";
+  orderReference: string;
+  status: string;
+  paymentStatus?: string | null;
+  paymentMethod?: string | null;
+  totalAmount: number;
+  refundedAmount: number;
+  itemCount: number;
+  etaText: string;
+  cancellable: boolean;
+  invoiceAvailable: boolean;
+  delivered: boolean;
+  createdAt?: string | null;
+}
+
+export interface SupportRestockEtaCard {
+  type: "restock_eta";
+  sku?: string | null;
+  productName?: string | null;
+  inStock: boolean;
+  availableStock: number;
+  restockStatus: string;
+  openPoQuantity: number;
+  expectedEta?: string | null;
+  message: string;
+}
+
+export interface SupportRefundStatusCard {
+  type: "refund_status";
+  orderReference?: string | null;
+  paymentStatus?: string | null;
+  refundedAmount: number;
+  refundStatus: string;
+  refundId?: string | null;
+  message: string;
+}
+
+export interface SupportInvoiceCard {
+  type: "invoice";
+  orderReference?: string | null;
+  available: boolean;
+  downloadPath?: string | null;
+  message: string;
+}
+
+export interface SupportCancelConfirmCard {
+  type: "cancel_confirm";
+  orderReference?: string | null;
+  cancellable: boolean;
+  orderStatus?: string | null;
+  refundPreview: number;
+  confirmEndpoint?: string | null;
+  confirmLabel?: string | null;
+  message: string;
+}
+
+export interface SupportClaimPromptCard {
+  type: "claim_prompt";
+  orderReference?: string | null;
+  sku?: string | null;
+  productName?: string | null;
+  issueType?: string | null;
+  eligible: boolean;
+  prompt?: string | null;
+  uploadEndpoint?: string | null;
+  videoEndpoint?: string | null;
+  mediaCategory?: string | null;
+  message: string;
+}
+
+export interface SupportTicketCard {
+  type: "ticket";
+  ticketRef: string;
+  orderReference?: string | null;
+  issueType?: string | null;
+  status?: string | null;
+  refundAmount?: number | null;
+  aiSummary?: string | null;
+  aiIntent?: string | null;
+  aiPriority?: string | null;
+  riskFlag?: string | null;
+  resolutionNote?: string | null;
+  createdAt?: string | null;
+}
+
+export interface SupportTicketListCard {
+  type: "ticket_list";
+  tickets: SupportTicketCard[];
+  count: number;
+}
+
+export interface SupportEscalationProposalCard {
+  type: "escalation";
+  priority?: string | null;
+  riskFlag?: string | null;
+  reasons?: string[];
+  ticketRef?: string | null;
+  message: string;
+}
+
+export type SupportCard =
+  | SupportOrderStatusCard
+  | SupportRestockEtaCard
+  | SupportRefundStatusCard
+  | SupportInvoiceCard
+  | SupportCancelConfirmCard
+  | SupportClaimPromptCard
+  | SupportTicketCard
+  | SupportTicketListCard
+  | SupportEscalationProposalCard;
+
+export interface SupportTurnResponse {
+  sessionId: number;
+  sessionStatus: string;
+  reply: string;
+  fallback: boolean;
+  fallbackReason?: string | null;
+  cards: SupportCard[];
+  sources: SupportPolicySource[];
+  priority?: string | null;
+  riskFlag?: string | null;
+  escalated: boolean;
+  ticketRef?: string | null;
+  suggestedPrompts?: string[];
+  createdAt: string;
+}
+
+export interface SupportSessionResponse {
+  sessionId: number;
+  status: string;
+  activeOrderRef?: string | null;
+  escalatedTicketId?: number | null;
 }
 
 export interface AuthResponse {

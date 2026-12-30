@@ -21,6 +21,8 @@ public interface StoreInventoryRepository extends JpaRepository<StoreInventory, 
 
     List<StoreInventory> findByStoreIdAndSkuIn(Long storeId, Collection<String> skus);
 
+    List<StoreInventory> findBySkuOrderByAvailableStockDesc(String sku);
+
     @Query("SELECT COUNT(s) FROM StoreInventory s WHERE s.availableStock <= s.reorderLevel")
     long countLowStockItems();
 
