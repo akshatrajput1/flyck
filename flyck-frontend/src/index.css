@@ -1,0 +1,359 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+html {
+  background-color: var(--surface-0);
+  color: var(--ink-primary);
+  overflow-x: clip;
+}
+
+body {
+  min-height: 100dvh;
+  background-color: var(--surface-0);
+  color: var(--ink-primary);
+  font-family:
+    -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Display",
+    "SF Pro Text",
+    "Inter",
+    system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.font-display {
+  letter-spacing: -0.032em;
+  line-height: 1.08;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* View Transitions API — circular origin-based theme reveal */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Layer 2: Sticky frosted glass chrome & sheets only */
+.apple-glass-bar {
+  background-color: var(--surface-glass-nav);
+  backdrop-filter: saturate(160%) blur(20px);
+  -webkit-backdrop-filter: saturate(160%) blur(20px);
+  border-color: var(--border-subtle);
+}
+
+.apple-sheet-glass {
+  background-color: var(--surface-glass-sheet);
+  backdrop-filter: saturate(160%) blur(24px);
+  -webkit-backdrop-filter: saturate(160%) blur(24px);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-overlay);
+}
+
+/* Layer 1: Primary content cards (no heavy shadows) */
+.apple-card {
+  background-color: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+}
+
+.apple-studio-well {
+  background-color: var(--surface-3);
+  border-radius: var(--radius-tile);
+}
+
+.apple-hairline {
+  border-color: var(--border-subtle);
+}
+
+/* Primary CTA — #FFC928 fill with guaranteed #1C1D20 ink */
+.apple-btn-primary {
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  transition:
+    background-color var(--dur-fast) var(--ease-craft),
+    transform 180ms var(--ease-spring);
+  will-change: transform;
+}
+
+.apple-btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+}
+
+.apple-btn-primary:active:not(:disabled),
+.btn-tactile:active:not(:disabled) {
+  transform: scale(0.965);
+  transition: transform 80ms ease-out;
+}
+
+.btn-tactile {
+  transition:
+    background-color var(--dur-fast) var(--ease-craft),
+    border-color var(--dur-fast) var(--ease-craft),
+    color var(--dur-fast) var(--ease-craft),
+    transform 220ms var(--ease-spring);
+  will-change: transform;
+}
+
+.apple-snap-x {
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.apple-snap-x::-webkit-scrollbar {
+  display: none;
+}
+
+.apple-snap-item {
+  scroll-snap-align: start;
+}
+
+.input-field {
+  background-color: var(--surface-2);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-strong);
+  transition:
+    border-color var(--dur-fast) var(--ease-craft),
+    box-shadow var(--dur-fast) var(--ease-craft);
+}
+
+.input-field::placeholder {
+  color: var(--ink-muted);
+}
+
+.input-field:focus {
+  outline: none;
+  border-color: var(--accent-border-safe);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* Calm skeleton shimmer */
+@keyframes flyck-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.flyck-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--surface-3) 25%,
+    var(--surface-2) 50%,
+    var(--surface-3) 75%
+  );
+  background-size: 200% 100%;
+  animation: flyck-shimmer 1.6s ease-in-out infinite;
+}
+
+/* Checkmark SVG draw keyframes */
+@keyframes flyck-stroke-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Direction-aware pane transitions */
+@keyframes flyck-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes flyck-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-slide-forward {
+  animation: flyck-slide-in-right var(--dur-normal) var(--ease-craft) both;
+}
+
+.animate-slide-backward {
+  animation: flyck-slide-in-left var(--dur-normal) var(--ease-craft) both;
+}
+
+@keyframes apple-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes apple-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes flyck-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes flyck-toast-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+.animate-apple-sheet {
+  animation: apple-sheet-up var(--dur-normal) var(--ease-craft) both;
+}
+
+.animate-apple-fade {
+  animation: apple-fade-in var(--dur-fast) var(--ease-craft) both;
+}
+
+.animate-flyck-enter {
+  animation: flyck-toast-enter var(--dur-normal) var(--ease-craft) both;
+}
+
+.animate-flyck-exit {
+  animation: flyck-toast-exit var(--dur-fast) var(--ease-craft) both;
+}
+
+/* Expanding label button utility */
+.expanding-label {
+  display: inline-grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-columns var(--dur-normal) var(--ease-craft),
+    opacity var(--dur-fast) var(--ease-craft),
+    margin-left var(--dur-normal) var(--ease-craft);
+}
+
+.expanding-btn:hover .expanding-label,
+.expanding-btn:focus-visible .expanding-label,
+.expanding-btn[data-expanded="true"] .expanding-label {
+  grid-template-columns: 1fr;
+  opacity: 1;
+  margin-left: 6px;
+}
+
+.expanding-label > span {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Leaflet overrides aligned with 60-30-10 surfaces */
+.leaflet-container {
+  width: 100%;
+  height: 100%;
+  background: var(--surface-3);
+  font-family: inherit;
+  z-index: 0;
+}
+
+.leaflet-container img {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.leaflet-control-zoom a {
+  background: var(--surface-glass-sheet) !important;
+  color: var(--ink-primary) !important;
+  border-color: var(--border-subtle) !important;
+  backdrop-filter: saturate(160%) blur(12px);
+}
+
+.leaflet-control-attribution {
+  background: var(--surface-glass-nav) !important;
+  color: var(--ink-secondary) !important;
+  font-size: 10px !important;
+}
+
+.flyck-rider-icon {
+  background: transparent;
+  border: none;
+}
+
+.flyck-rider-arrow {
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1c1d20;
+  border: 2px solid #ffc928;
+  will-change: transform;
+}
+
+.flyck-pin-pulse {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: rgba(255, 201, 40, 0.30);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .flyck-skeleton {
+    animation: none;
+    background: var(--surface-3);
+  }
+  .animate-slide-forward,
+  .animate-slide-backward,
+  .animate-apple-sheet {
+    animation: apple-fade-in 120ms ease both;
+  }
+}

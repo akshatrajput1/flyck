@@ -1,0 +1,10 @@
+spring:
+  jpa:
+    show-sql: true
+
+flyck:
+  demo-mode: ${FLYCK_DEMO:true}
+  security:
+    secure-cookies: ${FLYCK_SECURE_COOKIES:false}
+  payment:
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}

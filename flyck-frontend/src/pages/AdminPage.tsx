@@ -1,0 +1,415 @@
+import { useEffect, useState, useCallback } from "react";
+import { CheckCircle2, XCircle, Image as ImageIcon, Video } from "lucide-react";
+import { apiFetch, getErrorMessage } from "../api/client";
+import { useToast } from "../components/Toast";
+import AnimatedNumber from "../components/ui/AnimatedNumber";
+import HoldToConfirmButton from "../components/ui/HoldToConfirmButton";
+import type { AdminDashboardMetrics, Coupon, DarkStore, SupportTicket } from "../types/flyck";
+
+export default function AdminPage() {
+  const { showToast } = useToast();
+  const [metrics, setMetrics] = useState<AdminDashboardMetrics | null>(null);
+  const [stores, setStores] = useState<DarkStore[]>([]);
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [surgeDraft, setSurgeDraft] = useState<Record<number, string>>({});
+  const [refundDraft, setRefundDraft] = useState<Record<string, string>>({});
+  const [newCoupon, setNewCoupon] = useState({
+    code: "",
+    title: "",
+    discountType: "FLAT" as "FLAT" | "PERCENT",
+    discountValue: "50",
+    minOrderAmount: "199",
+  });
+  const [importJson, setImportJson] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [importSummary, setImportSummary] = useState("");
+  const [error, setError] = useState("");
+
+  const refreshAll = useCallback(async () => {
+    try {
+      const [m, st, cp, tk] = await Promise.all([
+        apiFetch<AdminDashboardMetrics>("/admin/dashboard"),
+        apiFetch<DarkStore[]>("/admin/stores"),
+        apiFetch<Coupon[]>("/coupons"),
+        apiFetch<SupportTicket[]>("/admin/support/tickets"),
+      ]);
+      setMetrics(m);
+      setStores(st);
+      setCoupons(cp);
+      setTickets(tk);
+      setError("");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      apiFetch<AdminDashboardMetrics>("/admin/dashboard"),
+      apiFetch<DarkStore[]>("/admin/stores"),
+      apiFetch<Coupon[]>("/coupons"),
+      apiFetch<SupportTicket[]>("/admin/support/tickets"),
+    ])
+      .then(([m, st, cp, tk]) => {
+        if (!active) return;
+        setMetrics(m);
+        setStores(st);
+        setCoupons(cp);
+        setTickets(tk);
+        setError("");
+      })
+      .catch((err: unknown) => {
+        if (active) setError(getErrorMessage(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const updateStoreOps = async (store: DarkStore, open: boolean, surgeFee: number) => {
+    try {
+      await apiFetch(`/admin/stores/${store.id}/operations`, {
+        method: "POST",
+        body: JSON.stringify({ open, surgeFee, surgeReason: surgeFee > 0 ? "High demand" : null }),
+      });
+      showToast(`Updated ${store.name}`);
+      await refreshAll();
+    } catch (err: unknown) {
+      setError(getErrorMessage(err));
+    }
+  };
+
+  const handleResolveTicket = async (ticket: SupportTicket, approveRefund: boolean) => {
+    const amt = Math.max(0, Number(refundDraft[ticket.ticketRef] ?? "50") || 0);
+    try {
+      await apiFetch(`/admin/support/tickets/${ticket.ticketRef}/resolve`, {
+        method: "POST",
+        body: JSON.stringify({
+          approveRefund,
+          refundAmount: approveRefund ? amt : 0,
+          resolutionNote: approveRefund ? `Approved ₹${amt} refund` : "Declined after review",
+        }),
+      });
+      showToast(`Resolved ${ticket.ticketRef}`);
+      await refreshAll();
+    } catch (err: unknown) {
+      setError(getErrorMessage(err));
+    }
+  };
+
+  const handleBulkImport = async () => {
+    setError("");
+    setImportSummary("");
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(importJson);
+    } catch {
+      setError("Invalid JSON payload for bulk catalog import.");
+      return;
+    }
+    const items = Array.isArray(parsed)
+      ? parsed
+      : typeof parsed === "object" && parsed !== null && "items" in parsed
+        ? (parsed as { items: unknown }).items
+        : null;
+    if (!Array.isArray(items) || items.length === 0 || items.length > 500) {
+      setError("Provide a JSON array of 1 to 500 SKU objects (or { \"items\": [...] }).");
+      return;
+    }
+    setImporting(true);
+    try {
+      const res = await apiFetch<{ importedCount: number }>("/admin/catalog/import", {
+        method: "POST",
+        body: JSON.stringify({ items }),
+      });
+      setImportSummary(`Imported ${res.importedCount} SKU(s) and updated embeddings.`);
+      showToast(`Imported ${res.importedCount} SKU(s)`);
+      await refreshAll();
+    } catch (err: unknown) {
+      setError(getErrorMessage(err));
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  return (
+    <main className="max-w-[1440px] mx-auto px-3 sm:px-6 py-6 space-y-6">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--flyck-accent-text)]">
+          Operations & Support
+        </p>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--flyck-text)]">
+          Admin Control Center
+        </h1>
+      </div>
+
+      {error && (
+        <div role="alert" className="p-3.5 rounded-[14px] bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)] text-xs font-medium">
+          {error}
+        </div>
+      )}
+
+      {metrics && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+          <div className="apple-card rounded-[20px] p-4">
+            <div className="text-xs text-[var(--ink-secondary)]">Total revenue</div>
+            <div className="text-2xl font-bold text-[var(--ink-primary)] mt-1">
+              <AnimatedNumber value={Number(metrics.totalRevenueInr)} decimals={2} prefix="₹" />
+            </div>
+          </div>
+          <div className="apple-card rounded-[20px] p-4">
+            <div className="text-xs text-[var(--ink-secondary)]">Active / Delivered</div>
+            <div className="text-2xl font-bold text-[var(--ink-primary)] mt-1">
+              <AnimatedNumber value={metrics.activeOrders} /> / <AnimatedNumber value={metrics.deliveredOrders} />
+            </div>
+          </div>
+          <div className="apple-card rounded-[20px] p-4">
+            <div className="text-xs text-[var(--ink-secondary)]">Available riders</div>
+            <div className="text-2xl font-bold text-[var(--ink-primary)] mt-1">
+              <AnimatedNumber value={metrics.availableRiders} />
+            </div>
+          </div>
+          <div className="apple-card rounded-[20px] p-4">
+            <div className="text-xs text-[var(--ink-secondary)]">Low stock / Open POs</div>
+            <div className="text-2xl font-bold text-[var(--ink-primary)] mt-1">
+              <AnimatedNumber value={metrics.lowStockSkus} /> / <AnimatedNumber value={metrics.openPurchaseOrders} />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="grid lg:grid-cols-2 gap-5">
+        <section className="apple-card rounded-[20px] p-5 space-y-3">
+          <h2 className="text-sm font-bold text-[var(--flyck-text)]">Dark store operations</h2>
+          <div className="divide-y apple-hairline">
+            {stores.map((st) => {
+              const currentSurge = Number(st.surgeFee ?? 0);
+              const draft = surgeDraft[st.id] ?? String(currentSurge);
+              return (
+                <div key={st.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div className="font-semibold text-[var(--flyck-text)]">#{st.id} {st.name}</div>
+                    <div className="text-[var(--flyck-text-secondary)] tabular-nums">
+                      {st.open !== false ? "Open" : "Closed"} • Surge ₹{currentSurge}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void updateStoreOps(st, st.open === false, currentSurge)}
+                      className="h-8 px-3 rounded-full bg-[var(--flyck-studio)] font-semibold cursor-pointer"
+                    >
+                      {st.open !== false ? "Close" : "Open"}
+                    </button>
+                    <input
+                      type="number"
+                      min="0"
+                      value={draft}
+                      onChange={(e) => setSurgeDraft({ ...surgeDraft, [st.id]: e.target.value })}
+                      className="input-field w-16 h-8 px-2 rounded-[8px] tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void updateStoreOps(st, st.open !== false, Number(draft) || 0)}
+                      className="h-8 px-3 rounded-full apple-btn-primary font-semibold cursor-pointer"
+                    >
+                      Set surge
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="apple-card rounded-[20px] p-5 space-y-3">
+          <h2 className="text-sm font-bold text-[var(--flyck-text)]">Coupons</h2>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await apiFetch("/coupons", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    code: newCoupon.code,
+                    title: newCoupon.title,
+                    discountType: newCoupon.discountType,
+                    discountValue: Number(newCoupon.discountValue),
+                    minOrderAmount: Number(newCoupon.minOrderAmount),
+                    active: true,
+                  }),
+                });
+                setNewCoupon({ code: "", title: "", discountType: "FLAT", discountValue: "50", minOrderAmount: "199" });
+                showToast("Coupon created");
+                await refreshAll();
+              } catch (err: unknown) {
+                setError(getErrorMessage(err));
+              }
+            }}
+            className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs"
+          >
+            <input
+              required
+              placeholder="CODE"
+              value={newCoupon.code}
+              onChange={(e) => setNewCoupon({ ...newCoupon, code: e.target.value.toUpperCase() })}
+              className="input-field h-9 px-2.5 rounded-[8px] uppercase"
+            />
+            <input
+              required
+              placeholder="Title"
+              value={newCoupon.title}
+              onChange={(e) => setNewCoupon({ ...newCoupon, title: e.target.value })}
+              className="input-field h-9 px-2.5 rounded-[8px]"
+            />
+            <select
+              value={newCoupon.discountType}
+              onChange={(e) => setNewCoupon({ ...newCoupon, discountType: e.target.value as "FLAT" | "PERCENT" })}
+              className="input-field h-9 px-2 rounded-[8px]"
+            >
+              <option value="FLAT">FLAT ₹</option>
+              <option value="PERCENT">PERCENT %</option>
+            </select>
+            <input
+              required
+              type="number"
+              value={newCoupon.discountValue}
+              onChange={(e) => setNewCoupon({ ...newCoupon, discountValue: e.target.value })}
+              className="input-field h-9 px-2.5 rounded-[8px] tabular-nums"
+            />
+            <button type="submit" className="h-9 rounded-full apple-btn-primary font-semibold cursor-pointer">
+              Add
+            </button>
+          </form>
+
+          <div className="divide-y apple-hairline max-h-44 overflow-y-auto text-xs">
+            {coupons.map((cp) => (
+              <div key={cp.id} className="py-2 flex items-center justify-between">
+                <span>
+                  <strong className="font-mono">{cp.code}</strong> — {cp.title}
+                </span>
+                <span className="tabular-nums text-[var(--flyck-text-secondary)]">
+                  {cp.discountType === "FLAT" ? `₹${cp.discountValue}` : `${cp.discountValue}%`} off
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      <section className="apple-card rounded-[20px] p-5 space-y-4">
+        <h2 className="text-sm font-bold text-[var(--flyck-text)]">
+          Refund Forensic Queue ({tickets.length})
+        </h2>
+        {tickets.length === 0 ? (
+          <p className="text-xs text-[var(--flyck-text-secondary)]">No support tickets logged.</p>
+        ) : (
+          <div className="space-y-4 text-xs">
+            {tickets.map((tk) => (
+              <div key={tk.ticketRef} className="p-4 rounded-[16px] bg-[var(--flyck-studio)] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-[var(--flyck-text)]">
+                      {tk.ticketRef} • {tk.orderReference} • {tk.issueType.replaceAll("_", " ")}
+                    </div>
+                    <div className="text-[var(--flyck-text-secondary)] mt-0.5 tabular-nums">
+                      {tk.productName} • Status: {tk.status} • Risk {tk.riskScore ?? 0}/100 ({tk.riskTier ?? "LOW"})
+                    </div>
+                  </div>
+                  {(tk.status === "OPEN" || tk.status === "VIDEO_CHALLENGE_REQUIRED") && (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="0"
+                        value={refundDraft[tk.ticketRef] ?? "50"}
+                        onChange={(e) => setRefundDraft({ ...refundDraft, [tk.ticketRef]: e.target.value })}
+                        className="input-field w-20 h-8 px-2 rounded-[8px] tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleResolveTicket(tk, true)}
+                        className="h-8 px-3 rounded-full apple-btn-primary font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Approve
+                      </button>
+                      <HoldToConfirmButton
+                        label="Hold to reject"
+                        holdingLabel="Keep holding…"
+                        confirmedLabel="Rejected"
+                        icon={<XCircle className="w-3.5 h-3.5" />}
+                        onConfirm={() => void handleResolveTicket(tk, false)}
+                        className="h-8 px-3"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { label: "Catalog", url: tk.catalogPhotoUrl },
+                    { label: "Packed bag", url: tk.packedBagPhotoUrl },
+                    { label: "Delivery", url: tk.deliveryPhotoUrl },
+                    { label: "Claim", url: tk.claimPhotoUrl },
+                  ].map((panel) => (
+                    <div key={panel.label} className="p-2 rounded-[10px] bg-[var(--flyck-surface)] border apple-hairline space-y-1">
+                      <div className="text-[10px] font-semibold text-[var(--flyck-text-secondary)]">{panel.label}</div>
+                      {panel.url ? (
+                        <img src={panel.url} alt={panel.label} className="w-full h-20 object-cover rounded-[6px]" />
+                      ) : (
+                        <div className="h-20 rounded-[6px] bg-[var(--flyck-studio)] flex items-center justify-center text-[var(--flyck-text-muted)]">
+                          <ImageIcon className="w-4 h-4" />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {tk.rotationVideoUrl && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-semibold text-[var(--flyck-text-secondary)] inline-flex items-center gap-1">
+                      <Video className="w-3 h-3" /> 3-second rotation video
+                    </div>
+                    <video src={tk.rotationVideoUrl} controls className="w-full max-h-40 rounded-[10px] bg-black" />
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="apple-card rounded-[20px] p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-[var(--flyck-text)]">
+              Bulk Catalog Import
+            </h2>
+            <p className="text-xs text-[var(--flyck-text-secondary)]">
+              Paste 1–500 SKU records JSON. Set <code>dataSource</code> to <code>OPEN_FOOD_FACTS</code> or <code>ADMIN_IMPORT</code> to keep provenance explicit.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={importing || !importJson.trim()}
+            onClick={() => void handleBulkImport()}
+            className="h-9 px-4 rounded-full apple-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+          >
+            {importing ? "Importing..." : "Import SKUs"}
+          </button>
+        </div>
+        <textarea
+          rows={5}
+          value={importJson}
+          onChange={(e) => setImportJson(e.target.value)}
+          placeholder='[{"sku":"OFF-001","name":"Tata Salt 1 kg","brand":"Tata","category":"Masala, Oil & More","mrp":30,"sellingPrice":28,"dataSource":"OPEN_FOOD_FACTS","storeId":1,"initialStock":40}]'
+          className="input-field w-full p-3 rounded-[12px] text-xs font-mono"
+        />
+        {importSummary && (
+          <p className="text-xs font-medium text-[var(--flyck-accent-text)]">{importSummary}</p>
+        )}
+      </section>
+    </main>
+  );
+}

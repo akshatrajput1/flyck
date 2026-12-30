@@ -1,0 +1,76 @@
+spring:
+  application:
+    name: flyck-backend
+  config:
+    import: optional:file:.env[.properties]
+  threads:
+    virtual:
+      enabled: true
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/flyck_db}
+    username: ${DB_USERNAME:flyck_user}
+    password: ${DB_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
+jwt:
+  secret: ${JWT_SECRET:}
+  expiration-ms: ${JWT_EXPIRATION_MS:3600000}
+  refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
+
+server:
+  port: 8080
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+flyck:
+  demo-mode: ${FLYCK_DEMO:false}
+  demo:
+    password: ${FLYCK_DEMO_PASSWORD:}
+  cors:
+    allowed-origins: ${FLYCK_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  security:
+    trust-proxy-headers: ${FLYCK_TRUST_PROXY_HEADERS:false}
+    secure-cookies: ${FLYCK_SECURE_COOKIES:true}
+  seed:
+    catalog: ${FLYCK_SEED_CATALOG:true}
+  payment:
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
+    webhook-max-skew-seconds: ${PAYMENT_WEBHOOK_MAX_SKEW_SECONDS:300}
+  admin:
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}
+  storage:
+    local-dir: ${FLYCK_LOCAL_STORAGE_DIR:./uploads}
+    local-signing-secret: ${MEDIA_SIGNING_SECRET:}
+    r2:
+      endpoint: ${R2_ENDPOINT:}
+      access-key: ${R2_ACCESS_KEY:}
+      secret-key: ${R2_SECRET_KEY:}
+      bucket: ${R2_BUCKET:flyck-media}
+      public-base-url: ${R2_PUBLIC_BASE_URL:}
+  ai:
+    groq-api-key: ${GROQ_API_KEY:}
+    gemini-api-key: ${GEMINI_API_KEY:}
+  forensics:
+    sightengine-user: ${SIGHTENGINE_API_USER:}
+    sightengine-secret: ${SIGHTENGINE_API_SECRET:}
+  osrm:
+    base-url: ${OSRM_BASE_URL:https://router.project-osrm.org}

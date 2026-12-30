@@ -1,0 +1,33 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Media pipeline cache & raw bulk datasets (never commit)
+scripts/.cache/
+*.jsonl.gz
+*.parquet
+
+# Build artifacts & dependencies
+node_modules/
+dist/
+dist-ssr/
+target/
+build/
+uploads/
+
+# Logs & temp snapshots
+*.log
+codebase_snapshot.txt
+startup-error.log
+
+# IDE & OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+e2e-artifacts/
+
+_chunks/

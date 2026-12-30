@@ -1,0 +1,25 @@
+# Raw caches & datasets
+scripts/.cache/
+*.jsonl.gz
+*.parquet
+
+# Git & editor
+.git/
+.gitignore
+.vscode/
+.idea/
+*.md
+
+# Local env & secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies & build output
+**/node_modules/
+**/dist/
+**/target/
+**/uploads/
+**/*.log
+codebase_snapshot.txt
+startup-error.log
