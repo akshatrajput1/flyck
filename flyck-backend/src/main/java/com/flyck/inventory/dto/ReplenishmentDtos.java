@@ -84,4 +84,24 @@ public final class ReplenishmentDtos {
             String restockStatus,
             LocalDateTime expectedEta
             ) {}
+
+    public record ExpiringBatchDto(
+            Long batchId,
+            Long storeId,
+            String sku,
+            String productName,
+            String batchCode,
+            LocalDate expiryDate,
+            long daysToExpiry,
+            Integer availableQuantity,
+            BigDecimal unitCost,
+            BigDecimal sellingPrice,
+            Integer clearanceDiscountPct,
+            BigDecimal clearancePrice,
+            String freshnessLabel
+            ) {}
+
+    public record ClearanceMarkdownRequest(
+            @NotNull @Min(5) @Max(50) Integer discountPct
+            ) {}
 }

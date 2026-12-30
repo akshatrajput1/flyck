@@ -287,7 +287,26 @@ export default function RiderPage() {
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          try {
+                            await apiFetch(`/rider/orders/${ord.orderReference}/regenerate-otp`, { method: "POST" });
+                            setOtpByOrder((prev) => ({ ...prev, [ord.orderReference]: "" }));
+                            showToast("New OTP sent to the customer", "info");
+                          } catch (e: unknown) {
+                            setError(getErrorMessage(e));
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                        className="h-9 px-3 rounded-full bg-[var(--flyck-studio)] border apple-hairline text-xs font-semibold cursor-pointer"
+                      >
+                        Reset OTP
+                      </button>
                       <input
                         maxLength={4}
                         inputMode="numeric"

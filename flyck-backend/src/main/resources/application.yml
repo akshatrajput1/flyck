@@ -90,9 +90,28 @@ flyck:
       public-base-url: ${R2_PUBLIC_BASE_URL:}
   ai:
     groq-api-key: ${GROQ_API_KEY:}
+    groq-model: ${GROQ_MODEL:openai/gpt-oss-20b}
     gemini-api-key: ${GEMINI_API_KEY:}
   forensics:
     sightengine-user: ${SIGHTENGINE_API_USER:}
     sightengine-secret: ${SIGHTENGINE_API_SECRET:}
   osrm:
     base-url: ${OSRM_BASE_URL:https://router.project-osrm.org}
+  metrics:
+    scrape-token: ${FLYCK_METRICS_SCRAPE_TOKEN:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: never
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        flyck.ai.support.chat.latency: true
+        flyck.ai.dish.to.cart.latency: true

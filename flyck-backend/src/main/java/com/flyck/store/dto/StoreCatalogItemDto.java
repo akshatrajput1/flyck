@@ -37,6 +37,8 @@ public record StoreCatalogItemDto(
             LocalDate expiryDate,
             String ripenessTag,
             String freshnessTag,
-            Integer availableQuantity
+            Integer availableQuantity,
+            Integer clearanceDiscountPct,
+            BigDecimal clearancePrice
             ) {}
 }

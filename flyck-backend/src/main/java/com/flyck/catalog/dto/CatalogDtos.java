@@ -33,7 +33,9 @@ public final class CatalogDtos {
             BigDecimal mrp,
             BigDecimal sellingPrice,
             int discountPercent,
-            int availableStock
+            int availableStock,
+            Integer clearanceDiscountPct,
+            BigDecimal clearancePrice
             ) {}
 
     public record CatalogProductCardDto(
@@ -75,7 +77,10 @@ public final class CatalogDtos {
             LocalDateTime expectedRestockEta,
             boolean notifySubscribed,
             List<VariantOptionDto> variants,
-            List<BatchOptionDto> batches
+            List<BatchOptionDto> batches,
+            Integer clearanceDiscountPct,
+            BigDecimal clearancePrice,
+            String preferredVariantSku
             ) {}
 
     public record PagedCatalogResponse(

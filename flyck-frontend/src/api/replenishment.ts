@@ -128,6 +128,37 @@ export function receivePoGrn(
   });
 }
 
+export interface ExpiringBatchDto {
+  batchId: number;
+  storeId: number;
+  sku: string;
+  productName: string;
+  batchCode: string;
+  expiryDate: string;
+  daysToExpiry: number;
+  availableQuantity: number;
+  unitCost: number | string | null;
+  sellingPrice: number | string | null;
+  clearanceDiscountPct?: number | null;
+  clearancePrice?: number | string | null;
+  freshnessLabel: string;
+}
+
+export function fetchExpiringSoonBatches(storeId?: number) {
+  const qs = storeId ? `?storeId=${storeId}` : "";
+  return apiFetch<ExpiringBatchDto[]>(`/admin/replenishment/expiring-soon${qs}`);
+}
+
+export function applyClearanceMarkdown(batchId: number, discountPct: number) {
+  return apiFetch<ExpiringBatchDto>(
+    `/admin/replenishment/batches/${batchId}/clearance`,
+    {
+      method: "POST",
+      body: JSON.stringify({ discountPct }),
+    },
+  );
+}
+
 export function subscribeRestock(storeId: number, sku: string) {
   return apiFetch<{ subscribed: boolean; storeId: number; sku: string }>("/restock-subscriptions", {
     method: "POST",

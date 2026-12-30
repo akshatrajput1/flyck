@@ -206,6 +206,18 @@ public class SupportController {
                     : "Queued for dark-store 4-way visual audit");
 
             String ticketRef = "SUP-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            String claimSubject = matchedItem != null ? matchedItem.getProductName() : "Order delivery";
+            String aiPriority = audit.requiresVideoChallenge() || "HIGH".equals(audit.riskTier())
+                    ? "HIGH" : ("MEDIUM".equals(audit.riskTier()) ? "MEDIUM" : "LOW");
+            String aiRiskFlag = audit.requiresVideoChallenge()
+                    ? "VIDEO_CHALLENGE_REQUIRED"
+                    : ("HIGH".equals(audit.riskTier()) ? "HIGH_RISK_CLAIM" : "PHOTO_CLAIM");
+            String aiSummary = truncate(
+                    "Photo claim (" + req.issueType() + ") on " + claimSubject
+                            + " for order " + order.getOrderReference()
+                            + ". Forensics risk " + audit.riskScore() + "/100 (" + audit.riskTier() + "): "
+                            + resolutionNote,
+                    500);
             SupportTicket ticket = SupportTicket.builder()
                     .ticketRef(ticketRef)
                     .orderReference(order.getOrderReference())
@@ -234,6 +246,10 @@ public class SupportController {
                     .riskScore(audit.riskScore())
                     .riskTier(audit.riskTier())
                     .requiresVideoChallenge(audit.requiresVideoChallenge())
+                    .aiSummary(aiSummary)
+                    .aiIntent(req.issueType().name())
+                    .aiPriority(aiPriority)
+                    .riskFlag(aiRiskFlag)
                     .build();
 
             if (eligibleForInstantRefund) {

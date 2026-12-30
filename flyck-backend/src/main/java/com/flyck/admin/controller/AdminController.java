@@ -23,6 +23,7 @@ import com.flyck.inventory.service.ReplenishmentService;
 import com.flyck.order.entity.Order.OrderStatus;
 import com.flyck.order.entity.Order.PaymentStatus;
 import com.flyck.order.repository.OrderRepository;
+import com.flyck.order.service.OrderService;
 import com.flyck.store.repository.DarkStoreRepository;
 
 import jakarta.validation.constraints.Max;
@@ -42,6 +43,7 @@ public class AdminController {
     private final PurchaseOrderRepository poRepo;
     private final InventoryService inventoryService;
     private final ReplenishmentService replenishmentService;
+    private final OrderService orderService;
 
     @GetMapping("/dashboard")
     public Map<String, Object> getDashboardMetrics() {
@@ -78,6 +80,16 @@ public class AdminController {
                 null
         ));
         return poRepo.findByPoNumber(poNumber).orElse(po);
+    }
+
+    @PostMapping("/orders/{orderRef}/regenerate-otp")
+    public Map<String, Object> regenerateDeliveryOtp(@PathVariable String orderRef) {
+        var order = orderService.regenerateDeliveryOtp(orderRef, null, true);
+        return Map.of(
+                "orderReference", order.getOrderReference(),
+                "status", order.getStatus().name(),
+                "otpRegenerated", true
+        );
     }
 
     @PostMapping("/inventory/damaged")

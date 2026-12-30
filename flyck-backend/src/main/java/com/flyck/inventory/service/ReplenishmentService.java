@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.flyck.common.tx.AfterCommit;
 import com.flyck.inventory.dto.ReplenishmentDtos.CreateManualPoRequest;
+import com.flyck.inventory.dto.ReplenishmentDtos.ExpiringBatchDto;
 import com.flyck.inventory.dto.ReplenishmentDtos.MarkInTransitRequest;
 import com.flyck.inventory.dto.ReplenishmentDtos.PurchaseOrderDto;
 import com.flyck.inventory.dto.ReplenishmentDtos.ReceiveGrnRequest;
@@ -470,6 +471,135 @@ public class ReplenishmentService {
 
     public List<Supplier> listSuppliers() {
         return supplierRepo.findByActiveTrueOrderByNameAsc();
+    }
+
+    /**
+     * Active batches expiring within the next 24-48 hours (day granularity: tomorrow and the day after).
+     * Expired batches (expiry_date &lt; today) are strictly excluded and remain quarantined.
+     */
+    public List<ExpiringBatchDto> listExpiringSoonBatches(Long storeId) {
+        LocalDate today = LocalDate.now();
+        List<InventoryBatch> batches = batchRepo
+                .findByExpiryDateBetweenAndAvailableQuantityGreaterThanOrderByExpiryDateAsc(
+                        today.plusDays(1), today.plusDays(2), 0);
+        if (batches.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, String> namesByBatch = new HashMap<>();
+        Map<Long, BigDecimal> priceByBatch = new HashMap<>();
+        List<Object> args = new java.util.ArrayList<>();
+        String placeholders = batches.stream().map(b -> "?").collect(java.util.stream.Collectors.joining(","));
+        batches.forEach(b -> args.add(b.getId()));
+        jdbcTemplate.query(
+                "SELECT b.id, COALESCE(si.product_name, p.name, b.sku) AS product_name, "
+                        + "COALESCE(p.selling_price, 0) AS selling_price "
+                        + "FROM inventory_batches b "
+                        + "LEFT JOIN products p ON p.sku = b.sku "
+                        + "LEFT JOIN store_inventory si ON si.store_id = b.store_id AND si.sku = b.sku "
+                        + "WHERE b.id IN (" + placeholders + ")",
+                rs -> {
+                    namesByBatch.put(rs.getLong("id"), rs.getString("product_name"));
+                    priceByBatch.put(rs.getLong("id"), rs.getBigDecimal("selling_price"));
+                },
+                args.toArray());
+        return batches.stream()
+                .filter(b -> storeId == null || storeId.equals(b.getStoreId()))
+                .map(b -> toExpiringBatchDto(
+                        b,
+                        namesByBatch.getOrDefault(b.getId(), b.getSku()),
+                        priceByBatch.getOrDefault(b.getId(), BigDecimal.ZERO),
+                        today))
+                .toList();
+    }
+
+    @Transactional
+    public ExpiringBatchDto applyClearanceMarkdown(Long batchId, Integer discountPct) {
+        if (batchId == null) {
+            throw new IllegalArgumentException("Batch id is required");
+        }
+        if (discountPct == null || discountPct < InventoryBatch.MIN_CLEARANCE_PCT
+                || discountPct > InventoryBatch.MAX_CLEARANCE_PCT) {
+            throw new IllegalArgumentException("Clearance discount must be between "
+                    + InventoryBatch.MIN_CLEARANCE_PCT + "% and " + InventoryBatch.MAX_CLEARANCE_PCT + "%");
+        }
+        InventoryBatch batch = batchRepo.lockById(batchId)
+                .orElseThrow(() -> new IllegalArgumentException("Inventory batch not found: " + batchId));
+        LocalDate today = LocalDate.now();
+        if (batch.getExpiryDate() == null || batch.getExpiryDate().isBefore(today)) {
+            throw new IllegalStateException("Expired or quarantined batches cannot receive clearance markdown");
+        }
+        if (batch.getExpiryDate().isAfter(today.plusDays(2))) {
+            throw new IllegalStateException("Clearance markdown is only allowed on batches expiring within 48 hours");
+        }
+        if (batch.getAvailableQuantity() == null || batch.getAvailableQuantity() <= 0) {
+            throw new IllegalStateException("Batch has no available stock to mark down");
+        }
+        batch.setClearanceDiscountPct(discountPct);
+        InventoryBatch saved = batchRepo.save(batch);
+
+        List<Map<String, Object>> meta = jdbcTemplate.queryForList(
+                "SELECT si.product_name AS store_product_name, p.name AS catalog_product_name, "
+                        + "p.selling_price "
+                        + "FROM (SELECT 1) x "
+                        + "LEFT JOIN products p ON p.sku = ? "
+                        + "LEFT JOIN store_inventory si ON si.store_id = ? AND si.sku = ? LIMIT 1",
+                saved.getSku(), saved.getStoreId(), saved.getSku());
+        String productName = saved.getSku();
+        BigDecimal sellingPrice = BigDecimal.ZERO;
+        if (!meta.isEmpty()) {
+            Object spn = meta.get(0).get("store_product_name");
+            Object cpn = meta.get(0).get("catalog_product_name");
+            Object sp = meta.get(0).get("selling_price");
+            if (spn != null) {
+                productName = String.valueOf(spn);
+            } else if (cpn != null) {
+                productName = String.valueOf(cpn);
+            }
+            if (sp instanceof BigDecimal bd) sellingPrice = bd;
+        }
+        ExpiringBatchDto dto = toExpiringBatchDto(saved, productName, sellingPrice, today);
+
+        storeInventoryFor(saved.getStoreId(), saved.getSku()).ifPresent(inv -> broadcastRestockEvent(
+                new RestockEventPayload(
+                        "BATCH_CLEARANCE",
+                        saved.getStoreId(),
+                        saved.getSku(),
+                        inv.getAvailableStock(),
+                        null,
+                        inv.getRestockStatus() != null ? inv.getRestockStatus().name() : null,
+                        null)));
+        return dto;
+    }
+
+    private java.util.Optional<StoreInventory> storeInventoryFor(Long storeId, String sku) {
+        try {
+            return inventoryRepo.findByStoreIdAndSku(storeId, sku);
+        } catch (Exception ex) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    private ExpiringBatchDto toExpiringBatchDto(
+            InventoryBatch b, String productName, BigDecimal sellingPrice, LocalDate today) {
+        long days = ChronoUnit.DAYS.between(today, b.getExpiryDate());
+        BigDecimal base = sellingPrice != null ? sellingPrice : BigDecimal.ZERO;
+        Integer pct = b.effectiveClearancePct();
+        BigDecimal clearancePrice = pct != null ? InventoryBatch.applyClearance(base, pct) : null;
+        String label = days <= 1 ? "Expiring tomorrow" : "Expires in " + days + " days";
+        return new ExpiringBatchDto(
+                b.getId(),
+                b.getStoreId(),
+                b.getSku(),
+                productName,
+                b.getBatchCode(),
+                b.getExpiryDate(),
+                days,
+                b.getAvailableQuantity(),
+                b.getUnitCost(),
+                base,
+                pct,
+                clearancePrice,
+                label);
     }
 
     @Transactional

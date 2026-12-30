@@ -16,6 +16,7 @@ import com.flyck.ai.dto.AiCommerceDtos.GoalPlan;
 import com.flyck.ai.dto.AiCommerceDtos.GoalToCartResponse;
 import com.flyck.ai.dto.AiCommerceDtos.KnapsackPackItem;
 import com.flyck.ai.dto.AiCommerceDtos.ProductMatchDto;
+import com.flyck.common.metrics.FlyckMetrics;
 
 import lombok.RequiredArgsConstructor;
 
@@ -28,6 +29,20 @@ public class AiCommerceService {
     private final PgVectorSearchService vectorSearch;
 
     public DishToCartResponse planDishToCart(
+            Long storeId,
+            String prompt,
+            String recipeUrl,
+            String dietaryPreference,
+            String excludeAllergen) {
+        long startNanos = FlyckMetrics.startTimerNanos();
+        try {
+            return planDishToCartInternal(storeId, prompt, recipeUrl, dietaryPreference, excludeAllergen);
+        } finally {
+            FlyckMetrics.recordDishToCartLatencyNanos(startNanos);
+        }
+    }
+
+    private DishToCartResponse planDishToCartInternal(
             Long storeId,
             String prompt,
             String recipeUrl,

@@ -255,13 +255,15 @@ public class OrderService {
                 }
                 reserveRequests.add(new ReserveRequest(
                         orderRef, storeId, cartItem.getSku(), cartItem.getQuantity(), cartItem.getBatchId()));
-                BigDecimal lineTotal = product.getSellingPrice().multiply(BigDecimal.valueOf(cartItem.getQuantity()));
+                BigDecimal unitPrice = pricingService.effectiveUnitPrice(
+                        product, storeId, cartItem.getSku(), cartItem.getBatchId());
+                BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(cartItem.getQuantity()));
                 builtItems.add(OrderItem.builder()
                         .sku(product.getSku())
                         .productName(product.getName())
                         .unit(product.getUnit())
                         .quantity(cartItem.getQuantity())
-                        .unitPrice(product.getSellingPrice())
+                        .unitPrice(unitPrice)
                         .lineTotal(lineTotal)
                         .batchId(cartItem.getBatchId())
                         .freshnessTag(cartItem.getFreshnessTag())
@@ -636,11 +638,18 @@ public class OrderService {
                     .orElseThrow(() -> new IllegalArgumentException("Order not found: " + req.orderReference()));
         }
 
-        Boolean firstSeen = redisTemplate.opsForValue().setIfAbsent(
-                idempCacheKey, req.orderReference(), Duration.ofHours(24));
-        if (Boolean.FALSE.equals(firstSeen)) {
-            return orderRepo.findByOrderReference(req.orderReference())
-                    .orElseThrow(() -> new IllegalArgumentException("Order not found: " + req.orderReference()));
+        // Redis idempotency marker is only a fast-path cache. It is written after a
+        // successful commit (never before lock/validation), so a transient rollback
+        // can no longer poison legitimate gateway retries for 24 hours.
+        if (effectiveKey != null && !effectiveKey.isBlank()) {
+            String cachedRef = redisTemplate.opsForValue().get(idempCacheKey);
+            if (cachedRef != null) {
+                if (!cachedRef.equals(req.orderReference())) {
+                    throw new IllegalArgumentException("Idempotency key is already associated with a different order");
+                }
+                return orderRepo.findByOrderReference(req.orderReference())
+                        .orElseThrow(() -> new IllegalArgumentException("Order not found: " + req.orderReference()));
+            }
         }
 
         Order order = orderRepo.lockByOrderReference(req.orderReference())
@@ -649,43 +658,50 @@ public class OrderService {
         if (order.getPaymentStatus() == PaymentStatus.PAID) {
             return order;
         }
+        if (order.getPaymentStatus() == PaymentStatus.FAILED && "FAILED".equalsIgnoreCase(req.status())) {
+            return order;
+        }
         if (order.getStatus() != OrderStatus.PAYMENT_PENDING) {
             throw new IllegalStateException("Order is no longer awaiting payment. Current status: " + order.getStatus());
         }
 
         if (!"SUCCESS".equalsIgnoreCase(req.status()) && !"FAILED".equalsIgnoreCase(req.status())) {
-            redisTemplate.delete(idempCacheKey);
             throw new IllegalArgumentException("Invalid payment webhook status: must be SUCCESS or FAILED");
         }
 
+        Order saved;
         if ("SUCCESS".equalsIgnoreCase(req.status())) {
             if (req.amount() == null || req.amount().compareTo(order.getTotalAmount()) != 0) {
-                redisTemplate.delete(idempCacheKey);
                 throw new IllegalArgumentException(
                         "Settled amount " + req.amount() + " does not match locked total " + order.getTotalAmount());
             }
-            order.setPaymentTransactionId(req.transactionId());
-            inventoryService.confirmOrder(order.getOrderReference());
-            order.setPaymentStatus(PaymentStatus.PAID);
-            order.setStatus(OrderStatus.PLACED);
+            // Route captured legacy/demo updates through PaymentService so the
+            // PaymentTransaction is moved from CREATED to CAPTURED (and the order
+            // transitions, events and confirmation email stay identical to Razorpay).
+            saved = paymentService.confirmCapturedPayment(
+                    req.orderReference(),
+                    null,
+                    req.transactionId(),
+                    paymentService.toPaise(req.amount()),
+                    null);
         } else {
             order.setPaymentTransactionId(req.transactionId());
             inventoryService.releaseOrderReservations(order.getOrderReference(), "Online payment failed");
             order.setPaymentStatus(PaymentStatus.FAILED);
             order.setStatus(OrderStatus.CANCELLED);
             order.setCancellationReason("Online payment failed");
+            saved = orderRepo.save(order);
+            eventPublisher.publishOrderUpdate(saved);
         }
 
-        Order saved = orderRepo.save(order);
         webhookEventRepo.save(ProcessedWebhookEvent.builder()
                 .eventKey(effectiveKey)
                 .orderReference(saved.getOrderReference())
                 .processedAt(Instant.now())
                 .build());
-        eventPublisher.publishOrderUpdate(saved);
-        if ("SUCCESS".equalsIgnoreCase(req.status())) {
-            AfterCommit.run(() -> emailOrderConfirmed(saved));
-        }
+        Order resultOrder = saved;
+        AfterCommit.run(() -> redisTemplate.opsForValue().set(
+                idempCacheKey, resultOrder.getOrderReference(), Duration.ofHours(24)));
         return saved;
     }
 

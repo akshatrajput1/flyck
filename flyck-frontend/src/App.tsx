@@ -6,6 +6,7 @@ import { ToastProvider } from "./components/Toast";
 import Navbar from "./components/Navbar";
 import CockpitModal from "./components/CockpitModal";
 import ErrorBoundary from "./components/ErrorBoundary";
+import PolicyPage, { resolvePolicyFromLocation, type PolicySlug } from "./pages/PolicyPage";
 
 const AuthPage = lazy(() => import("./pages/AuthPage"));
 const CustomerPage = lazy(() => import("./pages/CustomerPage"));
@@ -57,6 +58,13 @@ function RoleRouter({ onOpenCockpit }: { onOpenCockpit: () => void }) {
 
 export default function App() {
   const [cockpitOpen, setCockpitOpen] = useState(false);
+  const [policySlug, setPolicySlug] = useState<PolicySlug | null>(() => resolvePolicyFromLocation());
+
+  useEffect(() => {
+    const onHashChange = () => setPolicySlug(resolvePolicyFromLocation());
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -75,7 +83,14 @@ export default function App() {
         <AuthProvider>
           <ToastProvider>
             <div className="min-h-[100dvh] bg-[var(--flyck-bg)] text-[var(--flyck-text)]">
-              <RoleRouter onOpenCockpit={() => setCockpitOpen(true)} />
+              {policySlug ? (
+                <>
+                  <Navbar onOpenCockpit={() => setCockpitOpen(true)} />
+                  <PolicyPage slug={policySlug} />
+                </>
+              ) : (
+                <RoleRouter onOpenCockpit={() => setCockpitOpen(true)} />
+              )}
               <CockpitModal
                 open={cockpitOpen}
                 onClose={() => setCockpitOpen(false)}

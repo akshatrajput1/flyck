@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -83,7 +84,9 @@ public class SupportPolicyService {
     private final JdbcTemplate jdbcTemplate;
     private final EmbeddingService embeddingService;
 
+    private final AtomicBoolean backfillInFlight = new AtomicBoolean(false);
     private volatile boolean vectorReady = false;
+    private volatile boolean backfillComplete = false;
 
     public SupportPolicyService(JdbcTemplate jdbcTemplate, EmbeddingService embeddingService) {
         this.jdbcTemplate = jdbcTemplate;
@@ -94,25 +97,61 @@ public class SupportPolicyService {
     public void initKb() {
         try {
             jdbcTemplate.execute("CREATE EXTENSION IF NOT EXISTS vector");
-            vectorReady = true;
-            backfillEmbeddings();
-            log.info("Support policy KB initialized (pgvector cosine retrieval over support_kb_chunks).");
         } catch (Exception ex) {
             vectorReady = false;
             log.warn("Support policy KB pgvector unavailable ({}); lexical retrieval fallback active.", ex.getMessage());
+            return;
         }
+        vectorReady = true;
+        int updated = 0;
+        try {
+            updated = backfillEmbeddings();
+        } catch (Exception ex) {
+            log.warn("Support KB startup embedding backfill skipped ({}); will retry lazily.", ex.getMessage());
+        }
+        log.info("Support policy KB initialized (pgvector cosine retrieval over support_kb_chunks, backfilled {} null embeddings).", updated);
     }
 
-    private void backfillEmbeddings() {
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT id, topic, title, content FROM support_kb_chunks WHERE embedding IS NULL");
-        for (Map<String, Object> row : rows) {
-            long id = ((Number) row.get("id")).longValue();
-            String text = row.get("topic") + " " + row.get("title") + " " + row.get("content");
-            String literal = embeddingService.toPgVectorLiteral(embeddingService.embed(text));
-            jdbcTemplate.update(
-                    "UPDATE support_kb_chunks SET embedding = CAST(? AS vector), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                    literal, id);
+    /**
+     * Idempotently embeds support_kb_chunks rows whose embedding is NULL (V10 seeds them
+     * without vectors). Per-row failures are isolated so one bad row cannot poison the whole
+     * KB or block startup; rows that still fail are retried lazily on the next retrieval.
+     */
+    public int backfillEmbeddings() {
+        if (embeddingService == null || !backfillInFlight.compareAndSet(false, true)) {
+            return 0;
+        }
+        try {
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                    "SELECT id, topic, title, content FROM support_kb_chunks WHERE embedding IS NULL");
+            int updated = 0;
+            int failed = 0;
+            for (Map<String, Object> row : rows) {
+                try {
+                    long id = ((Number) row.get("id")).longValue();
+                    String text = row.get("topic") + " " + row.get("title") + " " + row.get("content");
+                    float[] vec = embeddingService.embed(text);
+                    if (vec == null || vec.length == 0) {
+                        failed++;
+                        continue;
+                    }
+                    String literal = embeddingService.toPgVectorLiteral(vec);
+                    jdbcTemplate.update(
+                            "UPDATE support_kb_chunks SET embedding = CAST(? AS vector), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                            literal, id);
+                    updated++;
+                } catch (Exception ex) {
+                    failed++;
+                    log.warn("Support KB embedding backfill skipped row id={}: {}", row.get("id"), ex.getMessage());
+                }
+            }
+            backfillComplete = failed == 0;
+            if (updated > 0 || failed > 0) {
+                log.info("Support KB embedding backfill updated {} row(s), {} failed.", updated, failed);
+            }
+            return updated;
+        } finally {
+            backfillInFlight.set(false);
         }
     }
 
@@ -124,6 +163,13 @@ public class SupportPolicyService {
         int safeLimit = Math.max(1, Math.min(6, limit));
         String clean = query == null ? "" : query;
         if (vectorReady) {
+            if (!backfillComplete) {
+                try {
+                    backfillEmbeddings();
+                } catch (Exception ex) {
+                    log.debug("Lazy support KB backfill failed ({}); lexical fallback remains active.", ex.getMessage());
+                }
+            }
             try {
                 List<PolicyHit> hits = vectorSearch(clean, safeLimit);
                 if (!hits.isEmpty()) {
@@ -137,7 +183,14 @@ public class SupportPolicyService {
     }
 
     private List<PolicyHit> vectorSearch(String query, int limit) {
-        String literal = embeddingService.toPgVectorLiteral(embeddingService.embed(query));
+        if (embeddingService == null) {
+            return List.of();
+        }
+        float[] queryVector = embeddingService.embed(query);
+        if (queryVector == null || queryVector.length == 0) {
+            return List.of();
+        }
+        String literal = embeddingService.toPgVectorLiteral(queryVector);
         return jdbcTemplate.query(
                 """
                 SELECT topic, title, content, (1.0 - (embedding <=> CAST(? AS vector))) AS score

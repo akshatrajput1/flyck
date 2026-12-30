@@ -182,14 +182,35 @@ public class CatalogQueryService {
             where.append(" AND p.selling_price <= ? ");
             params.add(priceMax);
         }
+        PackSizeQueryParser.ParsedQuery parsedQuery = PackSizeQueryParser.parse(q);
         if (q != null && !q.isBlank()) {
-            String like = "%" + escapeLike(q.trim()) + "%";
-            where.append(" AND (p.name ILIKE ? ESCAPE '\\' OR COALESCE(p.brand,'') ILIKE ? ESCAPE '\\' OR p.category ILIKE ? ESCAPE '\\' OR COALESCE(p.sub_category,'') ILIKE ? ESCAPE '\\' OR p.sku ILIKE ? ESCAPE '\\') ");
-            params.add(like);
-            params.add(like);
-            params.add(like);
-            params.add(like);
-            params.add(like);
+            if (parsedQuery.hasPackHint()) {
+                String cleaned = parsedQuery.cleanedQuery();
+                if (cleaned != null && !cleaned.isBlank()) {
+                    String like = "%" + escapeLike(cleaned) + "%";
+                    where.append(" AND (p.name ILIKE ? ESCAPE '\\' OR COALESCE(p.brand,'') ILIKE ? ESCAPE '\\' OR p.category ILIKE ? ESCAPE '\\' OR COALESCE(p.sub_category,'') ILIKE ? ESCAPE '\\' OR p.sku ILIKE ? ESCAPE '\\') ");
+                    params.add(like);
+                    params.add(like);
+                    params.add(like);
+                    params.add(like);
+                    params.add(like);
+                } else {
+                    String rawLike = "%" + escapeLike(q.trim()) + "%";
+                    where.append(" AND (COALESCE(p.pack_size_display,'') ILIKE ? ESCAPE '\\' OR COALESCE(p.unit,'') ILIKE ? ESCAPE '\\' OR p.name ILIKE ? ESCAPE '\\' OR p.sku ILIKE ? ESCAPE '\\') ");
+                    params.add(rawLike);
+                    params.add(rawLike);
+                    params.add(rawLike);
+                    params.add(rawLike);
+                }
+            } else {
+                String like = "%" + escapeLike(q.trim()) + "%";
+                where.append(" AND (p.name ILIKE ? ESCAPE '\\' OR COALESCE(p.brand,'') ILIKE ? ESCAPE '\\' OR p.category ILIKE ? ESCAPE '\\' OR COALESCE(p.sub_category,'') ILIKE ? ESCAPE '\\' OR p.sku ILIKE ? ESCAPE '\\') ");
+                params.add(like);
+                params.add(like);
+                params.add(like);
+                params.add(like);
+                params.add(like);
+            }
         }
 
         String fromSql = " FROM products p JOIN store_inventory si ON si.sku = p.sku " + where;
@@ -201,7 +222,10 @@ public class CatalogQueryService {
             case "price_desc" -> " p.selling_price DESC, p.id ASC ";
             case "discount_desc" -> " CASE WHEN p.mrp > 0 THEN ((p.mrp - p.selling_price) / p.mrp) ELSE 0 END DESC, p.bestseller DESC, p.id ASC ";
             case "protein_per_rupee" -> " (COALESCE(p.protein_grams, 0) / GREATEST(p.selling_price, 1)) DESC, p.selling_price ASC, p.id ASC ";
-            default -> " (si.available_stock > 0) DESC, p.bestseller DESC, p.is_sponsored DESC, p.id ASC ";
+            default -> (parsedQuery.hasPackHint()
+                    ? PackSizeQueryParser.sqlPackMatchExpression(parsedQuery) + " ASC, "
+                    : "")
+                    + " (si.available_stock > 0) DESC, p.bestseller DESC, p.is_sponsored DESC, p.id ASC ";
         };
 
         Long totalCount = jdbcTemplate.queryForObject(
@@ -253,7 +277,7 @@ public class CatalogQueryService {
                 pageParams.toArray()
         );
 
-        List<CatalogProductCardDto> cards = hydrateCards(sid, rawRows);
+        List<CatalogProductCardDto> cards = hydrateCards(sid, rawRows, parsedQuery);
 
         List<String> brands = jdbcTemplate.queryForList(
                 "SELECT DISTINCT p.brand " + fromSql + " AND p.brand IS NOT NULL ORDER BY p.brand ASC LIMIT 30",
@@ -481,6 +505,13 @@ public class CatalogQueryService {
     }
 
     private List<CatalogProductCardDto> hydrateCards(long storeId, List<RawProductRow> rawRows) {
+        return hydrateCards(storeId, rawRows, null);
+    }
+
+    private List<CatalogProductCardDto> hydrateCards(
+            long storeId,
+            List<RawProductRow> rawRows,
+            PackSizeQueryParser.ParsedQuery packHint) {
         if (rawRows.isEmpty()) {
             return List.of();
         }
@@ -491,19 +522,7 @@ public class CatalogQueryService {
                 .filter(s -> !s.isBlank())
                 .collect(Collectors.toSet());
 
-        Map<String, List<BatchOptionDto>> batchesBySku = batchRepo
-                .findByStoreIdAndSkuInAndAvailableQuantityGreaterThanAndExpiryDateGreaterThanEqualOrderByExpiryDateAsc(
-                        storeId, skus, 0, java.time.LocalDate.now())
-                .stream()
-                .collect(Collectors.groupingBy(
-                        InventoryBatch::getSku,
-                        Collectors.mapping(b -> new BatchOptionDto(
-                                b.getId(), b.getBatchCode(), b.getExpiryDate(),
-                                b.getRipenessTag(), b.computeFreshnessLabel(), b.getAvailableQuantity()
-                        ), Collectors.toList())
-                ));
-
-        Map<String, List<VariantOptionDto>> variantsByGroup = new HashMap<>();
+        Map<String, List<VariantRow>> variantRowsByGroup = new LinkedHashMap<>();
         if (!variantGroupIds.isEmpty()) {
             String placeholders = variantGroupIds.stream().map(g -> "?").collect(Collectors.joining(","));
             List<Object> vParams = new ArrayList<>();
@@ -513,29 +532,92 @@ public class CatalogQueryService {
             jdbcTemplate.query(
                     """
                     SELECT p.id, p.sku, p.slug, p.variant_group_id, p.unit, p.unit_price_label,
-                           p.mrp, p.selling_price, si.available_stock
+                           p.mrp, p.selling_price, si.available_stock,
+                           p.unit_value, p.unit_label, p.pack_size_display
                     FROM products p
                     JOIN store_inventory si ON si.sku = p.sku
                     WHERE si.store_id = ? AND p.variant_group_id IN (""" + placeholders + ") ORDER BY p.selling_price ASC",
                     rs -> {
                         String vg = rs.getString("variant_group_id");
-                        BigDecimal mrp = rs.getBigDecimal("mrp");
-                        BigDecimal sell = rs.getBigDecimal("selling_price");
-                        variantsByGroup.computeIfAbsent(vg, k -> new ArrayList<>())
-                                .add(new VariantOptionDto(
+                        variantRowsByGroup.computeIfAbsent(vg, k -> new ArrayList<>())
+                                .add(new VariantRow(
                                         rs.getLong("id"),
                                         rs.getString("sku"),
                                         rs.getString("slug"),
+                                        vg,
                                         rs.getString("unit"),
                                         rs.getString("unit_price_label"),
-                                        mrp,
-                                        sell,
-                                        calcDiscount(mrp, sell),
-                                        rs.getInt("available_stock")
+                                        rs.getBigDecimal("mrp"),
+                                        rs.getBigDecimal("selling_price"),
+                                        rs.getInt("available_stock"),
+                                        rs.getBigDecimal("unit_value"),
+                                        rs.getString("unit_label"),
+                                        rs.getString("pack_size_display")
                                 ));
                     },
                     vParams.toArray()
             );
+        }
+
+        Set<String> allSkus = new java.util.HashSet<>(skus);
+        variantRowsByGroup.values().forEach(list -> list.forEach(v -> allSkus.add(v.sku())));
+
+        Map<String, List<InventoryBatch>> batchEntitiesBySku = batchRepo
+                .findByStoreIdAndSkuInAndAvailableQuantityGreaterThanAndExpiryDateGreaterThanEqualOrderByExpiryDateAsc(
+                        storeId, allSkus, 0, java.time.LocalDate.now())
+                .stream()
+                .collect(Collectors.groupingBy(InventoryBatch::getSku));
+
+        Map<String, BigDecimal> priceBySku = new HashMap<>();
+        for (RawProductRow r : rawRows) {
+            if (r.sellingPrice() != null) {
+                priceBySku.putIfAbsent(r.sku(), r.sellingPrice());
+            }
+        }
+        variantRowsByGroup.values().forEach(list -> list.forEach(v -> {
+            if (v.sell() != null) {
+                priceBySku.putIfAbsent(v.sku(), v.sell());
+            }
+        }));
+
+        Map<String, List<BatchOptionDto>> batchesBySku = new HashMap<>();
+        for (Map.Entry<String, List<InventoryBatch>> e : batchEntitiesBySku.entrySet()) {
+            BigDecimal basePrice = priceBySku.get(e.getKey());
+            batchesBySku.put(e.getKey(), e.getValue().stream()
+                    .map(b -> toBatchOption(b, basePrice))
+                    .toList());
+        }
+
+        Map<String, List<VariantOptionDto>> variantsByGroup = new HashMap<>();
+        Map<String, String> preferredVariantByGroup = new HashMap<>();
+        for (Map.Entry<String, List<VariantRow>> e : variantRowsByGroup.entrySet()) {
+            List<VariantOptionDto> dtos = new ArrayList<>();
+            String preferredSku = null;
+            for (VariantRow v : e.getValue()) {
+                InventoryBatch earliestBatch = batchEntitiesBySku.getOrDefault(v.sku(), List.of()).stream()
+                        .filter(b -> b.getExpiryDate() == null || !b.getExpiryDate().isBefore(java.time.LocalDate.now()))
+                        .filter(b -> b.getAvailableQuantity() != null && b.getAvailableQuantity() > 0)
+                        .findFirst()
+                        .orElse(null);
+                Integer pct = earliestBatch != null ? earliestBatch.effectiveClearancePct() : null;
+                BigDecimal clearancePrice = (pct != null && v.sell() != null)
+                        ? InventoryBatch.applyClearance(v.sell(), pct) : null;
+                dtos.add(new VariantOptionDto(
+                        v.id(), v.sku(), v.slug(), v.unit(), v.unitPriceLabel(),
+                        v.mrp(), v.sell(), calcDiscount(v.mrp(), v.sell()), v.availableStock(),
+                        pct, clearancePrice
+                ));
+                if (preferredSku == null && packHint != null && packHint.hasPackHint()
+                        && PackSizeQueryParser.matchesPack(
+                                v.unitValue(), v.unitLabel(), v.packSizeDisplay(),
+                                packHint.packQuantity(), packHint.packUnit())) {
+                    preferredSku = v.sku();
+                }
+            }
+            variantsByGroup.put(e.getKey(), dtos);
+            if (preferredSku != null) {
+                preferredVariantByGroup.put(e.getKey(), preferredSku);
+            }
         }
 
         Map<String, PurchaseOrder> openPoBySku = new HashMap<>();
@@ -564,6 +646,18 @@ public class CatalogQueryService {
             PurchaseOrder openPo = openPoBySku.get(r.sku());
             String restockStatus = openPo != null ? openPo.getStatus().name() : null;
             LocalDateTime expectedEta = openPo != null ? openPo.getExpectedEta() : null;
+            List<BatchOptionDto> cardBatches = batchesBySku.getOrDefault(r.sku(), List.of());
+            Integer clearancePct = null;
+            BigDecimal clearancePrice = null;
+            for (BatchOptionDto bo : cardBatches) {
+                if (bo.clearanceDiscountPct() != null) {
+                    clearancePct = bo.clearanceDiscountPct();
+                    clearancePrice = bo.clearancePrice();
+                    break;
+                }
+            }
+            String preferredVariantSku = r.variantGroupId() != null
+                    ? preferredVariantByGroup.get(r.variantGroupId()) : null;
             return new CatalogProductCardDto(
                     r.id(),
                     storeId,
@@ -603,9 +697,23 @@ public class CatalogQueryService {
                     expectedEta,
                     subscribedSkus.contains(r.sku()),
                     r.variantGroupId() != null ? variantsByGroup.getOrDefault(r.variantGroupId(), List.of()) : List.of(),
-                    batchesBySku.getOrDefault(r.sku(), List.of())
+                    cardBatches,
+                    clearancePct,
+                    clearancePrice,
+                    preferredVariantSku
             );
         }).toList();
+    }
+
+    private BatchOptionDto toBatchOption(InventoryBatch b, BigDecimal basePrice) {
+        Integer pct = b.effectiveClearancePct();
+        BigDecimal clearancePrice = (pct != null && basePrice != null)
+                ? InventoryBatch.applyClearance(basePrice, pct) : null;
+        return new BatchOptionDto(
+                b.getId(), b.getBatchCode(), b.getExpiryDate(),
+                b.getRipenessTag(), b.computeFreshnessLabel(), b.getAvailableQuantity(),
+                pct, clearancePrice
+        );
     }
 
     private Long resolveAuthenticatedUserId() {
@@ -702,4 +810,9 @@ public class CatalogQueryService {
             boolean sponsored, String sponsorTag, boolean bestseller,
             int availableStock, String imageKey, String imageUrl,
             String imageSource, String imageLicense, String imageAttribution) {}
+
+    private record VariantRow(
+            Long id, String sku, String slug, String variantGroupId,
+            String unit, String unitPriceLabel, BigDecimal mrp, BigDecimal sell,
+            int availableStock, BigDecimal unitValue, String unitLabel, String packSizeDisplay) {}
 }

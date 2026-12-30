@@ -1,5 +1,7 @@
 package com.flyck.inventory.entity;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -30,6 +32,9 @@ import lombok.Setter;
 @Builder
 public class InventoryBatch {
 
+    public static final int MIN_CLEARANCE_PCT = 5;
+    public static final int MAX_CLEARANCE_PCT = 50;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -59,6 +64,9 @@ public class InventoryBatch {
     @Column(name = "unit_cost", precision = 10, scale = 2)
     private java.math.BigDecimal unitCost;
 
+    @Column(name = "clearance_discount_pct")
+    private Integer clearanceDiscountPct;
+
     private LocalDateTime createdAt;
 
     @PrePersist
@@ -67,6 +75,31 @@ public class InventoryBatch {
         if (this.reservedQuantity == null) {
             this.reservedQuantity = 0;
         }
+    }
+
+    public boolean hasClearance() {
+        return clearanceDiscountPct != null
+                && clearanceDiscountPct >= MIN_CLEARANCE_PCT
+                && clearanceDiscountPct <= MAX_CLEARANCE_PCT;
+    }
+
+    public Integer effectiveClearancePct() {
+        return hasClearance() ? clearanceDiscountPct : null;
+    }
+
+    public BigDecimal clearancePrice(BigDecimal basePrice) {
+        return applyClearance(basePrice, clearanceDiscountPct);
+    }
+
+    public static BigDecimal applyClearance(BigDecimal basePrice, Integer pct) {
+        if (basePrice == null) {
+            return null;
+        }
+        if (pct == null || pct < MIN_CLEARANCE_PCT || pct > MAX_CLEARANCE_PCT) {
+            return basePrice.setScale(2, RoundingMode.HALF_UP);
+        }
+        return basePrice.multiply(BigDecimal.valueOf(100 - pct))
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
     }
 
     public String computeFreshnessLabel() {

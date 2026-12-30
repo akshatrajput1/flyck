@@ -13,10 +13,10 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.core.env.Profiles;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -28,12 +28,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.flyck.auth.security.AuthRateLimiter;
 import com.flyck.order.dto.CheckoutRequest;
 import com.flyck.order.dto.CustomerOrderResponse;
 import com.flyck.order.dto.PaymentWebhookRequest;
 import com.flyck.order.entity.Order;
 import com.flyck.order.repository.OrderRepository;
-import com.flyck.auth.security.AuthRateLimiter;
 import com.flyck.order.service.GstInvoiceService;
 import com.flyck.order.service.OrderService;
 import com.flyck.payment.dto.PaymentDtos.OnlinePaymentInitResponse;
@@ -132,6 +132,7 @@ public class OrderController {
                     "Too many payment webhook deliveries. Retry shortly.");
         }
         if (webhookSecret == null || webhookSecret.isBlank()) {
+            com.flyck.common.metrics.FlyckMetrics.paymentWebhookFailure();
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "Webhook verification not configured"));
         }
@@ -142,11 +143,13 @@ public class OrderController {
             try {
                 ts = Long.parseLong(timestampHeader.trim());
             } catch (NumberFormatException ex) {
+                com.flyck.common.metrics.FlyckMetrics.paymentWebhookFailure();
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(Map.of("error", "Invalid webhook timestamp"));
             }
             long skew = Math.abs(Instant.now().getEpochSecond() - ts);
             if (skew > webhookMaxSkewSeconds) {
+                com.flyck.common.metrics.FlyckMetrics.paymentWebhookFailure();
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(Map.of("error", "Webhook timestamp outside allowed replay window"));
             }
@@ -158,6 +161,7 @@ public class OrderController {
         }
 
         if (!verified) {
+            com.flyck.common.metrics.FlyckMetrics.paymentWebhookFailure();
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "Invalid webhook signature"));
         }
@@ -166,14 +170,17 @@ public class OrderController {
         try {
             req = gson.fromJson(new String(rawBody, StandardCharsets.UTF_8), PaymentWebhookRequest.class);
         } catch (Exception ex) {
+            com.flyck.common.metrics.FlyckMetrics.paymentWebhookFailure();
             return ResponseEntity.badRequest().body(Map.of("error", "Malformed webhook JSON payload"));
         }
         if (req == null || req.orderReference() == null || req.orderReference().isBlank()
                 || req.transactionId() == null || req.transactionId().isBlank()
                 || req.status() == null || req.status().isBlank()) {
+            com.flyck.common.metrics.FlyckMetrics.paymentWebhookFailure();
             return ResponseEntity.badRequest().body(Map.of("error", "Missing required webhook fields"));
         }
         if (req.amount() == null || req.amount().signum() <= 0) {
+            com.flyck.common.metrics.FlyckMetrics.paymentWebhookFailure();
             return ResponseEntity.badRequest()
                     .body(Map.of("error", "Settled payment amount must be positive"));
         }

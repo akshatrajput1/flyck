@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState, useCallback, useMemo, useRef } from "react";
 import Navbar from "../components/Navbar";
+import Footer from "../components/Footer";
 import CommandSearchModal from "../components/catalog/CommandSearchModal";
 import CategoryBrowser from "../components/catalog/CategoryBrowser";
 import ProductCard from "../components/catalog/ProductCard";
@@ -172,6 +173,7 @@ export default function CustomerPage({
   const [supportOpen, setSupportOpen] = useState(false);
   const [detailSlug, setDetailSlug] = useState<string | null>(null);
   const [detailOriginRect, setDetailOriginRect] = useState<DOMRect | null>(null);
+  const [inventoryTick, setInventoryTick] = useState(0);
 
   const openProductDetail = useCallback((slugOrSku: string, rect?: DOMRect | null) => {
     setDetailOriginRect(rect ?? null);
@@ -402,6 +404,16 @@ export default function CustomerPage({
   useStompTopic<RiderLocationEvent>(
     activeOrder ? `/topic/orders/${activeOrder.orderReference}/location` : null,
     (ping) => setLiveRiderPing(ping),
+  );
+
+  // Live restock / PO / GRN updates for this dark store: re-fetch shelves + browse grids so
+  // out-of-stock "Restocking" cards flip back to "+ Add" without a manual reload.
+  useStompTopic<unknown>(
+    storeInfo ? `/topic/stores/${storeInfo.store.id}/inventory` : null,
+    () => {
+      setInventoryTick((t) => t + 1);
+      void refreshAll();
+    },
   );
 
   const getCartQty = useCallback(
@@ -1147,23 +1159,7 @@ export default function CustomerPage({
             </div>
           </section>
 
-          <footer className="pt-8 mt-8 border-t apple-hairline flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
-            <div>
-              Flyck — Everyday essentials, delivered in a flick.
-            </div>
-            <div>
-              Data Sources &amp; Attribution: Selected verified product photos from{" "}
-              <a
-                href="https://world.openfoodfacts.org/"
-                target="_blank"
-                rel="noreferrer"
-                className="underline hover:text-[var(--ink-primary)]"
-              >
-                Open Food Facts
-              </a>{" "}
-              (ODbL / DbCL / CC BY-SA 3.0). Demo catalog inventory &amp; pricing are illustrative.
-            </div>
-          </footer>
+          <Footer embedded />
         </main>
       )}
 
@@ -1176,6 +1172,7 @@ export default function CustomerPage({
         <CategoryBrowser
           key={`${view.categorySlug}|${view.subSlug ?? "ALL"}|${view.query ?? ""}|${view.brand ?? "ALL"}`}
           storeId={storeInfo.store.id}
+          refreshToken={inventoryTick}
           departments={departments}
           initialCategorySlug={view.categorySlug}
           initialSubCategorySlug={view.subSlug}

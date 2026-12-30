@@ -35,6 +35,7 @@ import lombok.RequiredArgsConstructor;
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
+    private final MetricsScrapeAuthFilter metricsScrapeAuthFilter;
 
     @Value("${flyck.cors.allowed-origins:http://localhost:5173,http://127.0.0.1:5173}")
     private List<String> allowedOrigins;
@@ -107,6 +108,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/orders/webhook/payment").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/razorpay").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/orders/*/route").hasAnyRole("CUSTOMER", "RIDER", "ADMIN")
+                        .requestMatchers("/actuator/prometheus").hasRole("ADMIN")
+                        .requestMatchers("/actuator/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/coupons/**").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/coupons/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
@@ -124,6 +127,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/inventory/**").hasAnyRole("ADMIN", "PICKER")
                         .anyRequest().authenticated()
                 )
+                .addFilterBefore(metricsScrapeAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
@@ -137,7 +141,7 @@ public class SecurityConfig {
         config.setAllowedHeaders(List.of(
                 "Authorization", "Content-Type", "Idempotency-Key",
                 "X-Webhook-Secret", "X-Webhook-Signature", "X-Webhook-Timestamp",
-                "X-Razorpay-Signature", "x-razorpay-event-id", "Accept"));
+                "X-Razorpay-Signature", "x-razorpay-event-id", "Accept", "X-Metrics-Token"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 

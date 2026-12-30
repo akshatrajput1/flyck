@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, type ReactNode } from "react";
 import {
   CheckCircle2,
   XCircle,
@@ -25,6 +25,34 @@ import type {
 
 type TicketAction = "APPROVE" | "RESOLVE" | "REJECT";
 
+interface OpsMetricsSnapshot {
+  heldReservations: number;
+  quarantinedExpiredBatches: number;
+  outOfStockSkus: number;
+  openPurchaseOrders: number;
+  openPurchaseOrderValueInr: number | string;
+  paymentWebhookFailures: number;
+  refundFailures: number;
+  aiSupportEscalations: number;
+  aiChatCount: number;
+  aiChatAvgLatencyMs: number;
+  aiChatMaxLatencyMs: number;
+  dishToCartCount: number;
+  dishToCartAvgLatencyMs: number;
+  dishToCartMaxLatencyMs: number;
+  capturedAt: string;
+}
+
+function OpsTile({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
+  return (
+    <div className="p-3 rounded-[14px] bg-[var(--flyck-studio)] border apple-hairline">
+      <div className="text-[11px] text-[var(--ink-secondary)]">{label}</div>
+      <div className="text-lg font-bold text-[var(--ink-primary)] mt-0.5 tabular-nums">{value}</div>
+      {hint && <div className="text-[10px] text-[var(--ink-muted)] mt-0.5 tabular-nums">{hint}</div>}
+    </div>
+  );
+}
+
 function priorityBadgeClass(priority?: string | null): string {
   const p = (priority ?? "").toUpperCase();
   if (p === "HIGH") return "bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)]";
@@ -36,6 +64,7 @@ export default function AdminPage() {
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<"overview" | "replenishment" | "support">("overview");
   const [metrics, setMetrics] = useState<AdminDashboardMetrics | null>(null);
+  const [opsMetrics, setOpsMetrics] = useState<OpsMetricsSnapshot | null>(null);
   const [stores, setStores] = useState<DarkStore[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [tickets, setTickets] = useState<AdminSupportTicket[]>([]);
@@ -65,16 +94,18 @@ export default function AdminPage() {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [m, st, cp, tk] = await Promise.all([
+      const [m, st, cp, tk, ops] = await Promise.all([
         apiFetch<AdminDashboardMetrics>("/admin/dashboard"),
         apiFetch<DarkStore[]>("/admin/stores"),
         apiFetch<Coupon[]>("/coupons"),
         apiFetch<AdminSupportTicket[]>("/admin/support/tickets"),
+        apiFetch<OpsMetricsSnapshot>("/admin/ops-metrics"),
       ]);
       setMetrics(m);
       setStores(st);
       setCoupons(cp);
       setTickets(tk);
+      setOpsMetrics(ops);
       setError("");
     } catch (err: unknown) {
       setError(getErrorMessage(err));
@@ -88,13 +119,15 @@ export default function AdminPage() {
       apiFetch<DarkStore[]>("/admin/stores"),
       apiFetch<Coupon[]>("/coupons"),
       apiFetch<AdminSupportTicket[]>("/admin/support/tickets"),
+      apiFetch<OpsMetricsSnapshot>("/admin/ops-metrics"),
     ])
-      .then(([m, st, cp, tk]) => {
+      .then(([m, st, cp, tk, ops]) => {
         if (!active) return;
         setMetrics(m);
         setStores(st);
         setCoupons(cp);
         setTickets(tk);
+        setOpsMetrics(ops);
         setError("");
       })
       .catch((err: unknown) => {
@@ -452,6 +485,73 @@ export default function AdminPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {opsMetrics && (
+        <section className="apple-card rounded-[20px] p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-[var(--flyck-text)]">Ops Metrics</h2>
+              <p className="text-xs text-[var(--flyck-text-secondary)] mt-0.5">
+                Live operational signals from Prometheus / Micrometer. Scraped internally at <code>/actuator/prometheus</code> (ADMIN only).
+              </p>
+            </div>
+            <span className="text-[11px] text-[var(--flyck-text-muted)] tabular-nums">
+              Updated {new Date(opsMetrics.capturedAt).toLocaleTimeString()}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
+            <OpsTile
+              label="Held reservations"
+              value={<AnimatedNumber value={opsMetrics.heldReservations} />}
+              hint="Active checkout locks"
+            />
+            <OpsTile
+              label="Quarantined expired batches"
+              value={<AnimatedNumber value={opsMetrics.quarantinedExpiredBatches} />}
+              hint="Expired before today"
+            />
+            <OpsTile
+              label="Out-of-stock SKUs"
+              value={<AnimatedNumber value={opsMetrics.outOfStockSkus} />}
+              hint="Active catalog SKUs"
+            />
+            <OpsTile
+              label="Open POs"
+              value={<AnimatedNumber value={opsMetrics.openPurchaseOrders} />}
+              hint={`Value ₹${Number(opsMetrics.openPurchaseOrderValueInr).toFixed(0)}`}
+            />
+            <OpsTile
+              label="Webhook failures"
+              value={<AnimatedNumber value={opsMetrics.paymentWebhookFailures} />}
+              hint="Rejected / failed deliveries"
+            />
+            <OpsTile
+              label="Refund failures"
+              value={<AnimatedNumber value={opsMetrics.refundFailures} />}
+              hint="Razorpay dispatch failures"
+            />
+            <OpsTile
+              label="AI support escalations"
+              value={<AnimatedNumber value={opsMetrics.aiSupportEscalations} />}
+              hint="Escalated to queue"
+            />
+            <OpsTile
+              label="AI chat latency"
+              value={
+                <span>
+                  <AnimatedNumber value={opsMetrics.aiChatAvgLatencyMs} decimals={0} suffix=" ms" />
+                </span>
+              }
+              hint={`${opsMetrics.aiChatCount} turns • max ${opsMetrics.aiChatMaxLatencyMs.toFixed(0)} ms`}
+            />
+            <OpsTile
+              label="Dish-to-Cart latency"
+              value={<AnimatedNumber value={opsMetrics.dishToCartAvgLatencyMs} decimals={0} suffix=" ms" />}
+              hint={`${opsMetrics.dishToCartCount} plans • max ${opsMetrics.dishToCartMaxLatencyMs.toFixed(0)} ms`}
+            />
+          </div>
+        </section>
       )}
 
       <div className="grid lg:grid-cols-2 gap-5">

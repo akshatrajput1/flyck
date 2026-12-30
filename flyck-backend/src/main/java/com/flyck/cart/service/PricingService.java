@@ -2,6 +2,7 @@ package com.flyck.cart.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
@@ -10,12 +11,15 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.flyck.cart.dto.BillPreviewDto;
 import com.flyck.cart.entity.CartItem;
 import com.flyck.catalog.entity.Product;
 import com.flyck.catalog.repository.ProductRepository;
+import com.flyck.inventory.entity.InventoryBatch;
+import com.flyck.inventory.repository.InventoryBatchRepository;
 import com.flyck.promo.entity.Coupon;
 import com.flyck.promo.entity.Coupon.DiscountType;
 import com.flyck.promo.repository.CouponRepository;
@@ -37,6 +41,46 @@ public class PricingService {
     private final ProductRepository productRepo;
     private final DarkStoreRepository storeRepo;
     private final CouponRepository couponRepo;
+
+    @Autowired(required = false)
+    private InventoryBatchRepository batchRepo;
+
+    /**
+     * Authoritative unit price for a SKU at a store, honoring any active clearance markdown
+     * on the explicit batch or on the earliest-expiring (FEFO) batch with stock.
+     */
+    public BigDecimal effectiveUnitPrice(Product product, Long storeId, String sku, Long batchId) {
+        if (product == null) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal base = product.getSellingPrice();
+        if (base == null || batchRepo == null) {
+            return base;
+        }
+        try {
+            LocalDate today = LocalDate.now();
+            InventoryBatch batch = null;
+            if (batchId != null) {
+                batch = batchRepo.findById(batchId)
+                        .filter(b -> (storeId == null || storeId.equals(b.getStoreId()))
+                                && (sku == null || sku.equals(b.getSku())))
+                        .filter(b -> b.getExpiryDate() == null || !b.getExpiryDate().isBefore(today))
+                        .orElse(null);
+            } else if (storeId != null && sku != null) {
+                batch = batchRepo.findByStoreIdAndSkuOrderByExpiryDateAsc(storeId, sku).stream()
+                        .filter(b -> b.getExpiryDate() == null || !b.getExpiryDate().isBefore(today))
+                        .filter(b -> b.getAvailableQuantity() != null && b.getAvailableQuantity() > 0)
+                        .findFirst()
+                        .orElse(null);
+            }
+            if (batch != null && batch.hasClearance()) {
+                return InventoryBatch.applyClearance(base, batch.getClearanceDiscountPct());
+            }
+        } catch (RuntimeException ignored) {
+            // Batch lookup is best-effort; fall back to base shelf price.
+        }
+        return base;
+    }
 
     public BillPreviewDto calculateBill(List<CartItem> cartItems, String couponCode, BigDecimal tipInput) {
         BigDecimal tip = (tipInput != null && tipInput.compareTo(BigDecimal.ZERO) > 0)
@@ -67,7 +111,8 @@ public class PricingService {
                 continue;
             }
             BigDecimal qty = BigDecimal.valueOf(item.getQuantity());
-            BigDecimal lineTotal = p.getSellingPrice().multiply(qty);
+            BigDecimal unitPrice = effectiveUnitPrice(p, item.getStoreId(), item.getSku(), item.getBatchId());
+            BigDecimal lineTotal = unitPrice.multiply(qty);
             totalUnits += item.getQuantity();
             itemTotal = itemTotal.add(lineTotal);
 
@@ -78,8 +123,8 @@ public class PricingService {
                 taxIncludedAmount = taxIncludedAmount.add(includedTax);
             }
 
-            if (p.getMrp().compareTo(p.getSellingPrice()) > 0) {
-                mrpSavings = mrpSavings.add(p.getMrp().subtract(p.getSellingPrice()).multiply(qty));
+            if (p.getMrp().compareTo(unitPrice) > 0) {
+                mrpSavings = mrpSavings.add(p.getMrp().subtract(unitPrice).multiply(qty));
             }
         }
 

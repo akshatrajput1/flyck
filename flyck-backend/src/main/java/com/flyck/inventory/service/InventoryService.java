@@ -11,6 +11,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.flyck.common.tx.AfterCommit;
 import com.flyck.inventory.dto.AddStockRequest;
 import com.flyck.inventory.dto.ReserveRequest;
 import com.flyck.inventory.entity.InventoryBatch;
@@ -296,12 +297,23 @@ public class InventoryService {
                     0, item.getAvailableStock(), orderReference, "Payment confirmed; reserved units sold");
 
             if (item.getAvailableStock() <= item.getReorderLevel()) {
-                replenishmentService.evaluateAndTriggerReorder(
-                        reservation.getStoreId(), reservation.getSku(), TriggerReason.SALE);
+                // evaluateAndTriggerReorder runs in REQUIRES_NEW; defer until this transaction commits so the
+                // separate transaction observes the decremented availableStock instead of the stale pre-commit value.
+                scheduleReorderEvaluation(reservation.getStoreId(), reservation.getSku());
             }
         }
 
         return reservations;
+    }
+
+    private void scheduleReorderEvaluation(Long storeId, String sku) {
+        AfterCommit.run(() -> {
+            try {
+                replenishmentService.evaluateAndTriggerReorder(storeId, sku, TriggerReason.SALE);
+            } catch (RuntimeException ex) {
+                log.warn("Post-commit reorder evaluation failed for store {} SKU {}: {}", storeId, sku, ex.getMessage());
+            }
+        });
     }
 
     @Transactional

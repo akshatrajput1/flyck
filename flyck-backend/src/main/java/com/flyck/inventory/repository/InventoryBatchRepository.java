@@ -30,6 +30,11 @@ public interface InventoryBatchRepository extends JpaRepository<InventoryBatch, 
     List<InventoryBatch> findByExpiryDateBeforeAndAvailableQuantityGreaterThan(
             LocalDate beforeDate, int minQty);
 
+    List<InventoryBatch> findByExpiryDateBetweenAndAvailableQuantityGreaterThanOrderByExpiryDateAsc(
+            LocalDate fromDate, LocalDate toDate, int minQty);
+
+    long countByExpiryDateBefore(LocalDate beforeDate);
+
     Optional<InventoryBatch> findByStoreIdAndSkuAndBatchCode(Long storeId, String sku, String batchCode);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

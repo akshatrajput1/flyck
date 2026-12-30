@@ -23,4 +23,6 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<InventoryReservation> findByStatusAndExpiresAtBefore(ReservationStatus status, LocalDateTime now);
+
+    long countByStatus(ReservationStatus status);
 }

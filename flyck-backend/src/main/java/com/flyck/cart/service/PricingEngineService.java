@@ -101,13 +101,14 @@ public class PricingEngineService {
                 }
                 acquiredSoftLocks.add(softLockKey);
 
-                BigDecimal lineTotal = p.getSellingPrice().multiply(BigDecimal.valueOf(ci.getQuantity()));
+                BigDecimal unitPrice = pricingService.effectiveUnitPrice(p, storeId, ci.getSku(), ci.getBatchId());
+                BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(ci.getQuantity()));
                 quotedItems.add(new QuotedItem(
                         p.getSku(),
                         p.getName(),
                         p.getUnit(),
                         ci.getQuantity(),
-                        p.getSellingPrice(),
+                        unitPrice,
                         lineTotal,
                         ci.getBatchId(),
                         ci.getFreshnessTag()

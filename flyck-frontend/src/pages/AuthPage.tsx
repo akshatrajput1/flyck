@@ -16,6 +16,7 @@ import type { UserRole } from "../types/flyck";
 import SlidingTabs from "../components/ui/SlidingTabs";
 import CheckmarkDraw from "../components/ui/CheckmarkDraw";
 import MorphIcon from "../components/ui/MorphIcon";
+import Footer from "../components/Footer";
 
 interface DemoAccount {
   role: UserRole;
@@ -228,7 +229,8 @@ export default function AuthPage() {
   const isBusy = activeEmail !== null || submitting;
 
   return (
-    <main className="min-h-[calc(100dvh-56px)] flex items-center justify-center px-4 py-8">
+    <div className="min-h-[calc(100dvh-56px)] flex flex-col">
+      <main className="flex-1 flex items-center justify-center px-4 py-8">
       <div className="w-full max-w-4xl grid md:grid-cols-2 gap-6 items-stretch">
         {/* Left: Calm Editorial Role Launch */}
         <section className="apple-card rounded-[24px] p-6 sm:p-8 flex flex-col justify-between gap-6">
@@ -583,6 +585,8 @@ export default function AuthPage() {
           </form>
         </section>
       </div>
-    </main>
+      </main>
+      <Footer />
+    </div>
   );
 }

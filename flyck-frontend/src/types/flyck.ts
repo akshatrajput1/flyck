@@ -40,6 +40,8 @@ export interface BatchOption {
   ripenessTag: string;
   freshnessTag: string;
   availableQuantity: number;
+  clearanceDiscountPct?: number | null;
+  clearancePrice?: number | string | null;
 }
 
 export interface PickerManifestItem {

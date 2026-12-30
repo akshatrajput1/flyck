@@ -1,5 +1,6 @@
 package com.flyck.cart.service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -124,6 +125,26 @@ public class CartService {
                     ? ((p.getPackSizeDisplay() != null && !p.getPackSizeDisplay().isBlank())
                             ? p.getPackSizeDisplay() : p.getUnit())
                     : null;
+            BigDecimal basePrice = p != null ? p.getSellingPrice() : null;
+            BigDecimal effectivePrice = basePrice;
+            if (p != null && basePrice != null) {
+                InventoryBatch batch = null;
+                if (c.getBatchId() != null) {
+                    batch = batchRepo.findById(c.getBatchId())
+                            .filter(b -> b.getStoreId().equals(c.getStoreId()) && b.getSku().equals(c.getSku()))
+                            .filter(b -> b.getExpiryDate() == null || !b.getExpiryDate().isBefore(LocalDate.now()))
+                            .orElse(null);
+                } else {
+                    batch = batchRepo.findByStoreIdAndSkuOrderByExpiryDateAsc(c.getStoreId(), c.getSku()).stream()
+                            .filter(b -> b.getExpiryDate() == null || !b.getExpiryDate().isBefore(LocalDate.now()))
+                            .filter(b -> b.getAvailableQuantity() != null && b.getAvailableQuantity() > 0)
+                            .findFirst()
+                            .orElse(null);
+                }
+                if (batch != null && batch.hasClearance()) {
+                    effectivePrice = InventoryBatch.applyClearance(basePrice, batch.getClearanceDiscountPct());
+                }
+            }
             return new CartItemDto(
                     c.getId(),
                     c.getUserId(),
@@ -137,7 +158,7 @@ public class CartService {
                     p != null ? p.getBrand() : null,
                     p != null ? p.getUnit() : null,
                     packSize,
-                    p != null ? p.getSellingPrice() : null,
+                    effectivePrice,
                     p != null ? p.getMrp() : null,
                     p != null ? p.getImageKey() : null,
                     cleanImg,

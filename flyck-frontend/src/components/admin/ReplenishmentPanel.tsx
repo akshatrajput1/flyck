@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { PackageCheck, Truck, CheckCircle2, XCircle, Plus, RefreshCw } from "lucide-react";
+import { PackageCheck, Truck, CheckCircle2, XCircle, Plus, RefreshCw, Clock } from "lucide-react";
 import {
+  applyClearanceMarkdown,
   approvePo,
   cancelPo,
   createManualPo,
+  fetchExpiringSoonBatches,
   fetchPurchaseOrders,
   fetchReplenishmentKpis,
   fetchSuppliers,
   markPoInTransit,
   receivePoGrn,
+  type ExpiringBatchDto,
   type PoStatus,
   type PurchaseOrderDto,
   type ReplenishmentKpis,
@@ -52,12 +55,24 @@ function defaultExpiryDate(days = 14) {
   return d.toISOString().slice(0, 10);
 }
 
+const CLEARANCE_OPTIONS = [10, 20, 30, 40, 50];
+
+function formatInr(value?: number | string | null) {
+  if (value === null || value === undefined) return "—";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  return `₹${n.toFixed(Number.isInteger(n) ? 0 : 2)}`;
+}
+
 export default function ReplenishmentPanel() {
   const { showToast } = useToast();
   const [statusFilter, setStatusFilter] = useState<PoStatus | "ALL">("ALL");
   const [kpis, setKpis] = useState<ReplenishmentKpis | null>(null);
   const [pos, setPos] = useState<PurchaseOrderDto[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierDto[]>([]);
+  const [expiringSoon, setExpiringSoon] = useState<ExpiringBatchDto[]>([]);
+  const [showAllExpiring, setShowAllExpiring] = useState(false);
+  const [busyBatch, setBusyBatch] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyPo, setBusyPo] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -78,14 +93,16 @@ export default function ReplenishmentPanel() {
 
   const refresh = useCallback(async () => {
     try {
-      const [k, page, sup] = await Promise.all([
+      const [k, page, sup, exp] = await Promise.all([
         fetchReplenishmentKpis(),
         fetchPurchaseOrders({ status: statusFilter, size: 40 }),
         fetchSuppliers(),
+        fetchExpiringSoonBatches(),
       ]);
       setKpis(k);
       setPos(page.content);
       setSuppliers(sup);
+      setExpiringSoon(exp);
       setError("");
     } catch (err: unknown) {
       setError(getErrorMessage(err));
@@ -101,6 +118,20 @@ export default function ReplenishmentPanel() {
   useStompTopic("/topic/admin/replenishment", () => {
     void refresh();
   });
+
+  const applyMarkdown = async (batchId: number, pct: number) => {
+    setBusyBatch(batchId);
+    setError("");
+    try {
+      await applyClearanceMarkdown(batchId, pct);
+      showToast(`Clearance ${pct}% applied`);
+      await refresh();
+    } catch (err: unknown) {
+      setError(getErrorMessage(err));
+    } finally {
+      setBusyBatch(null);
+    }
+  };
 
   const runAction = async (poNumber: string, fn: () => Promise<unknown>, successMsg: string) => {
     setBusyPo(poNumber);
@@ -200,6 +231,96 @@ export default function ReplenishmentPanel() {
           </div>
         </div>
       )}
+
+      <section className="apple-card rounded-[20px] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-[var(--ink-primary)] inline-flex items-center gap-1.5">
+              <Clock className="w-4 h-4 text-[var(--flyck-accent-text)]" />
+              Expiring Soon — Clearance Markdown
+            </h2>
+            <p className="text-xs text-[var(--ink-secondary)] mt-0.5">
+              Active batches expiring in the next 24–48 hours. Expired batches stay quarantined and never appear here.
+            </p>
+          </div>
+        </div>
+
+        {expiringSoon.length === 0 ? (
+          <div className="py-6 text-center text-xs text-[var(--ink-secondary)]">
+            No batches expiring in the next 48 hours.
+          </div>
+        ) : (
+          <>
+          <div className="divide-y apple-hairline">
+            {(showAllExpiring ? expiringSoon : expiringSoon.slice(0, 12)).map((b) => {
+              const busy = busyBatch === b.batchId;
+              return (
+                <div key={b.batchId} className="py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-[var(--ink-primary)] truncate">{b.productName}</span>
+                      <span className="font-mono text-[11px] text-[var(--ink-muted)]">{b.sku}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-soft)] text-[var(--ink-primary)] border border-[var(--accent-border-safe)]">
+                        {b.freshnessLabel}
+                      </span>
+                      {b.clearanceDiscountPct && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent)] text-[var(--accent-ink)] tabular-nums">
+                          -{b.clearanceDiscountPct}% CLEARANCE
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[var(--ink-secondary)] tabular-nums">
+                      Batch {b.batchCode} • Exp {b.expiryDate} • Qty {b.availableQuantity} • Store #{b.storeId}
+                    </div>
+                    <div className="text-[var(--ink-secondary)] tabular-nums">
+                      Price {formatInr(b.sellingPrice)}
+                      {b.clearancePrice != null && (
+                        <span className="ml-1.5 font-semibold text-[var(--ink-primary)]">
+                          → {formatInr(b.clearancePrice)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {CLEARANCE_OPTIONS.map((pct) => {
+                      const active = b.clearanceDiscountPct === pct;
+                      return (
+                        <button
+                          key={pct}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void applyMarkdown(b.batchId, pct)}
+                          className={`btn-tactile h-8 px-2.5 rounded-full font-semibold tabular-nums cursor-pointer disabled:opacity-50 ${
+                            active
+                              ? "bg-[var(--accent)] text-[var(--accent-ink)] border border-[var(--accent)]"
+                              : "bg-[var(--surface-3)] text-[var(--ink-primary)] border apple-hairline"
+                          }`}
+                        >
+                          -{pct}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {expiringSoon.length > 12 && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAllExpiring((v) => !v)}
+                className="h-8 px-3.5 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] border apple-hairline text-xs font-semibold cursor-pointer tabular-nums"
+              >
+                {showAllExpiring
+                  ? "Show fewer batches"
+                  : `Show all ${expiringSoon.length} expiring batches`}
+              </button>
+            </div>
+          )}
+          </>
+        )}
+      </section>
 
       <section className="apple-card rounded-[20px] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

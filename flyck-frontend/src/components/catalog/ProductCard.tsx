@@ -59,9 +59,13 @@ export default function ProductCard({
   eager = false,
 }: ProductCardProps) {
   const cardRef = useRef<HTMLElement | null>(null);
-  const [selectedVariantSku, setSelectedVariantSku] = useState<string>(
-    product.sku,
-  );
+  const [selectedVariantSku, setSelectedVariantSku] = useState<string>(() => {
+    const preferred = product.preferredVariantSku;
+    if (preferred && product.variants?.some((v) => v.sku === preferred)) {
+      return preferred;
+    }
+    return product.sku;
+  });
   const [notifySubscribed, setNotifySubscribed] = useState<boolean>(
     Boolean(product.notifySubscribed),
   );
@@ -76,10 +80,17 @@ export default function ProductCard({
   const activeUnitPrice =
     activeVariant?.unitPriceLabel ?? product.unitPriceLabel;
   const activeMrp = Number(activeVariant?.mrp ?? product.mrp);
-  const activePrice = Number(
+  const basePrice = Number(
     activeVariant?.sellingPrice ?? product.sellingPrice,
   );
-  const activeDiscount =
+  const activeClearancePct = activeVariant
+    ? activeVariant.clearanceDiscountPct ?? null
+    : product.clearanceDiscountPct ?? null;
+  const activeClearancePrice = activeVariant
+    ? activeVariant.clearancePrice ?? null
+    : product.clearancePrice ?? null;
+  const activePrice = Number(activeClearancePrice ?? basePrice);
+  const activeDiscount = activeClearancePct ??
     activeVariant?.discountPercent ?? product.discountPercent;
   const activeStock = activeVariant?.availableStock ?? product.availableStock;
   const inStock = activeStock > 0;
@@ -107,9 +118,11 @@ export default function ProductCard({
 
   const quietBadge = product.sponsored
     ? product.sponsorTag || "Sponsored"
-    : activeDiscount > 0
-      ? `${activeDiscount}% OFF`
-      : null;
+    : activeClearancePct
+      ? `CLEARANCE ${activeClearancePct}% OFF`
+      : activeDiscount > 0
+        ? `${activeDiscount}% OFF`
+        : null;
 
   const metaLine = activeUnitPrice
     ? activeUnitPrice
@@ -209,7 +222,7 @@ export default function ProductCard({
               >
                 {product.variants.map((v) => (
                   <option key={v.sku} value={v.sku}>
-                    {v.unit} — ₹{Number(v.sellingPrice).toFixed(0)}
+                    {v.unit} — ₹{Number(v.clearancePrice ?? v.sellingPrice).toFixed(0)}
                   </option>
                 ))}
               </select>
@@ -229,7 +242,11 @@ export default function ProductCard({
       <div className="mt-3 pt-2 border-t apple-hairline flex items-center justify-between gap-2">
         <div className="tabular-nums leading-tight">
           <div className="text-[14px] font-bold text-[var(--ink-primary)]">
-            <AnimatedNumber value={activePrice} prefix="₹" />
+            <AnimatedNumber
+              value={activePrice}
+              decimals={Number.isInteger(activePrice) ? 0 : 2}
+              prefix="₹"
+            />
           </div>
           {activeMrp > activePrice && (
             <div className="text-[11px] text-[var(--ink-muted)] line-through">

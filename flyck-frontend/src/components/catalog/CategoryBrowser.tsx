@@ -13,6 +13,8 @@ import type {
 
 interface CategoryBrowserProps {
   storeId: number;
+  /** Incremented when a live store inventory event arrives; forces a re-fetch. */
+  refreshToken?: number;
   departments: CategoryDepartment[];
   initialCategorySlug: string;
   initialSubCategorySlug?: string;
@@ -33,6 +35,7 @@ type FilterTab = "ALL" | "VEG" | "PROTEIN" | "OFFER";
 
 export default function CategoryBrowser({
   storeId,
+  refreshToken = 0,
   departments,
   initialCategorySlug,
   initialSubCategorySlug = "ALL",
@@ -130,7 +133,7 @@ export default function CategoryBrowser({
     return () => {
       active = false;
     };
-  }, [storeId, categorySlug, subSlug, brand, dietary, hasDiscount, highProtein, sort, query]);
+  }, [storeId, refreshToken, categorySlug, subSlug, brand, dietary, hasDiscount, highProtein, sort, query]);
 
   useEffect(() => {
     if (!hasNext || loading || loadingMore) return;

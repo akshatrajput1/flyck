@@ -13,6 +13,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import com.flyck.auth.security.AuthRateLimiter;
+import com.flyck.common.metrics.FlyckMetrics;
 import com.flyck.order.entity.Order;
 import com.flyck.order.entity.Order.OrderStatus;
 import com.flyck.order.repository.OrderRepository;
@@ -132,6 +133,15 @@ public class SupportAgentService {
     }
 
     public TurnResponse handleMessage(Long userId, Long sessionId, String rawMessage, boolean escalateRequested) {
+        long startNanos = FlyckMetrics.startTimerNanos();
+        try {
+            return handleMessageInternal(userId, sessionId, rawMessage, escalateRequested);
+        } finally {
+            FlyckMetrics.recordAiChatLatencyNanos(startNanos);
+        }
+    }
+
+    private TurnResponse handleMessageInternal(Long userId, Long sessionId, String rawMessage, boolean escalateRequested) {
         if (userId == null) {
             throw new AccessDeniedException("Authentication required");
         }
@@ -283,6 +293,7 @@ public class SupportAgentService {
                     preTraceJson);
             if (ticket != null) {
                 escalated = true;
+                FlyckMetrics.aiSupportEscalation();
                 ticketRef = ticket.getTicketRef();
                 trace.add(new ToolTraceEntry("escalateToHumanTicket", true, "Ticket " + ticketRef + " created"));
                 cards.add(new TicketCard(

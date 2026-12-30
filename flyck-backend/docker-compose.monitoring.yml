@@ -1,0 +1,65 @@
+# Optional monitoring stack (Prometheus + Grafana) for Flyck.
+# Usage (from flyck-backend/):
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.monitoring.yml \
+#     --profile monitoring up -d
+#
+# Both services join the default compose network so Prometheus can scrape
+# http://flyck-backend:8080/actuator/prometheus using FLYCK_METRICS_SCRAPE_TOKEN
+# (sent as a Bearer token, accepted by MetricsScrapeAuthFilter).
+# Bindings stay on 127.0.0.1; do not expose them publicly without auth.
+services:
+  prometheus-config-init:
+    image: busybox:1.36
+    profiles: ["monitoring"]
+    restart: "no"
+    environment:
+      FLYCK_METRICS_SCRAPE_TOKEN: ${FLYCK_METRICS_SCRAPE_TOKEN:-}
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml.template:ro
+      - prometheus_config:/generated
+    command:
+      - sh
+      - -c
+      - "sed \"s|__SCRAPE_TOKEN__|$${FLYCK_METRICS_SCRAPE_TOKEN}|g\" /etc/prometheus/prometheus.yml.template > /generated/prometheus.yml"
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: flyck-prometheus
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    depends_on:
+      prometheus-config-init:
+        condition: service_completed_successfully
+    command:
+      - "--config.file=/etc/prometheus/generated/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+    volumes:
+      - prometheus_config:/etc/prometheus/generated:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: flyck-grafana
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-local-only}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3001:3000"
+
+volumes:
+  prometheus_config:
+  prometheus_data:
+  grafana_data:

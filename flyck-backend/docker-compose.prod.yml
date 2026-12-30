@@ -52,6 +52,8 @@ services:
       FLYCK_AUTO_FULFILL_POS: "false"
       FLYCK_SECURE_COOKIES: "true"
       MEDIA_PUBLIC_ORIGIN: ${MEDIA_PUBLIC_ORIGIN:-}
+      FLYCK_METRICS_SCRAPE_TOKEN: ${FLYCK_METRICS_SCRAPE_TOKEN:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
 
   flyck-frontend:
     build:
@@ -65,6 +67,8 @@ services:
         VITE_DEMO_MODE: "false"
     container_name: flyck-frontend
     restart: unless-stopped
+    environment:
+      MEDIA_PUBLIC_ORIGIN: ${MEDIA_PUBLIC_ORIGIN:-}
     depends_on:
       flyck-backend:
         condition: service_healthy

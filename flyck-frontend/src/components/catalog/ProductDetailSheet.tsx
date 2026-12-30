@@ -150,8 +150,15 @@ export default function ProductDetailSheet({
       .then((res) => {
         if (cancelled) return;
         setDetail(res);
-        setSelectedSku(res.product.sku);
-        setSelectedBatchId(res.product.batches?.[0]?.batchId);
+        const preferred = res.product.preferredVariantSku;
+        const initialSku =
+          preferred && res.product.variants?.some((v) => v.sku === preferred)
+            ? preferred
+            : res.product.sku;
+        setSelectedSku(initialSku);
+        setSelectedBatchId(
+          initialSku === res.product.sku ? res.product.batches?.[0]?.batchId : undefined,
+        );
         setNotifySubscribed(Boolean(res.product.notifySubscribed));
       })
       .catch(() => {
@@ -171,7 +178,15 @@ export default function ProductDetailSheet({
   const activeVariant =
     p?.variants?.find((v) => v.sku === selectedSku) ?? null;
   const activeSku = activeVariant?.sku ?? p?.sku ?? "";
-  const activePrice = Number(activeVariant?.sellingPrice ?? p?.sellingPrice ?? 0);
+  const activeClearancePct = activeVariant
+    ? activeVariant.clearanceDiscountPct ?? null
+    : p?.clearanceDiscountPct ?? null;
+  const activeClearancePrice = activeVariant
+    ? activeVariant.clearancePrice ?? null
+    : p?.clearancePrice ?? null;
+  const activePrice = Number(
+    activeClearancePrice ?? activeVariant?.sellingPrice ?? p?.sellingPrice ?? 0,
+  );
   const activeMrp = Number(activeVariant?.mrp ?? p?.mrp ?? 0);
   const activeUnit = activeVariant?.unit ?? p?.unit ?? "";
   const activeUnitPrice = activeVariant?.unitPriceLabel ?? p?.unitPriceLabel;
@@ -271,6 +286,11 @@ export default function ProductDetailSheet({
                             {p.dietaryType.replace("_", " ")}
                           </span>
                         )}
+                      {activeClearancePct && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] tabular-nums">
+                          CLEARANCE {activeClearancePct}% OFF
+                        </span>
+                      )}
                     </div>
                     <h2 className="font-display text-2xl font-bold text-[var(--ink-primary)] mt-1">
                       {p.name}
@@ -311,7 +331,8 @@ export default function ProductDetailSheet({
                                   : "border-[var(--border-subtle)] bg-[var(--surface-1)] text-[var(--ink-primary)]"
                               }`}
                             >
-                              {v.unit} • ₹{Number(v.sellingPrice).toFixed(0)}
+                              {v.unit} • ₹{Number(v.clearancePrice ?? v.sellingPrice).toFixed(0)}
+                              {v.clearanceDiscountPct ? ` • -${v.clearanceDiscountPct}%` : ""}
                             </button>
                           );
                         })}
@@ -340,6 +361,7 @@ export default function ProductDetailSheet({
                             >
                               <Leaf className="w-3 h-3" />
                               {b.freshnessTag} ({b.availableQuantity})
+                              {b.clearanceDiscountPct ? ` • -${b.clearanceDiscountPct}%` : ""}
                             </button>
                           );
                         })}
@@ -423,7 +445,11 @@ export default function ProductDetailSheet({
               <div className="sticky bottom-0 pt-3 border-t apple-hairline flex items-center justify-between gap-4">
                 <div className="tabular-nums">
                   <div className="text-lg font-bold text-[var(--ink-primary)]">
-                    <AnimatedNumber value={activePrice} prefix="₹" />
+                    <AnimatedNumber
+                      value={activePrice}
+                      decimals={Number.isInteger(activePrice) ? 0 : 2}
+                      prefix="₹"
+                    />
                     {activeMrp > activePrice && (
                       <span className="ml-2 text-xs text-[var(--ink-muted)] line-through font-normal">
                         ₹{activeMrp.toFixed(0)}

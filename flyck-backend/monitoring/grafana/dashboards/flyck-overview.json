@@ -1,0 +1,312 @@
+{
+  "annotations": { "list": [] },
+  "editable": false,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "uid": "flyck-ops-overview",
+  "title": "Flyck Ops Overview",
+  "tags": ["flyck", "ops", "checkout", "inventory", "ai"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Held checkout reservations",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "flyck-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "flyck_checkout_reservations_held{application=\"flyck\"}",
+          "legendFormat": "HELD"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0, "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Quarantined expired batches",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "flyck-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "flyck_inventory_quarantined_expired_batches{application=\"flyck\"}",
+          "legendFormat": "Expired"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0, "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Out-of-stock active SKUs",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "flyck-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "flyck_inventory_out_of_stock_skus{application=\"flyck\"}",
+          "legendFormat": "OOS"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0, "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Open purchase orders",
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "flyck-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "flyck_replenishment_open_pos{application=\"flyck\"}",
+          "legendFormat": "Open POs"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0, "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Open PO value (INR)",
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "flyck-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "flyck_replenishment_open_po_value_inr{application=\"flyck\"}",
+          "legendFormat": "INR"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "currencyINR", "decimals": 0, "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Payment webhook failures",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "flyck-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(flyck_payment_webhook_failures_total{application=\"flyck\"})",
+          "legendFormat": "Failures"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0, "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Razorpay refund failures",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "flyck-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(flyck_payment_refund_failures_total{application=\"flyck\"})",
+          "legendFormat": "Failures"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0, "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "AI support escalations",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "flyck-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(flyck_ai_support_escalations_total{application=\"flyck\"})",
+          "legendFormat": "Escalations"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0, "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "AI turns (last 1h)",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "flyck-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(flyck_ai_support_chat_latency_seconds_count{application=\"flyck\"}[1h])) + sum(increase(flyck_ai_dish_to_cart_latency_seconds_count{application=\"flyck\"}[1h]))",
+          "legendFormat": "Turns + plans"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0 },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "AI support chat latency (ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "flyck-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * (rate(flyck_ai_support_chat_latency_seconds_sum{application=\"flyck\"}[5m]) / clamp_min(rate(flyck_ai_support_chat_latency_seconds_count{application=\"flyck\"}[5m]), 1e-9))",
+          "legendFormat": "avg ms"
+        },
+        {
+          "refId": "B",
+          "expr": "1000 * flyck_ai_support_chat_latency_seconds_max{application=\"flyck\"}",
+          "legendFormat": "max ms"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ms", "decimals": 0 },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Dish-to-Cart latency (ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "flyck-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * (rate(flyck_ai_dish_to_cart_latency_seconds_sum{application=\"flyck\"}[5m]) / clamp_min(rate(flyck_ai_dish_to_cart_latency_seconds_count{application=\"flyck\"}[5m]), 1e-9))",
+          "legendFormat": "avg ms"
+        },
+        {
+          "refId": "B",
+          "expr": "1000 * flyck_ai_dish_to_cart_latency_seconds_max{application=\"flyck\"}",
+          "legendFormat": "max ms"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ms", "decimals": 0 },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Replenishment & checkout gauges",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "flyck-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "flyck_checkout_reservations_held{application=\"flyck\"}",
+          "legendFormat": "Held reservations"
+        },
+        {
+          "refId": "B",
+          "expr": "flyck_replenishment_open_pos{application=\"flyck\"}",
+          "legendFormat": "Open POs"
+        },
+        {
+          "refId": "C",
+          "expr": "flyck_inventory_out_of_stock_skus{application=\"flyck\"}",
+          "legendFormat": "Out-of-stock SKUs"
+        },
+        {
+          "refId": "D",
+          "expr": "flyck_inventory_quarantined_expired_batches{application=\"flyck\"}",
+          "legendFormat": "Quarantined expired batches"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0 },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Event counters (5m increase)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "flyck-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(flyck_payment_webhook_failures_total{application=\"flyck\"}[5m]))",
+          "legendFormat": "Webhook failures"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(increase(flyck_payment_refund_failures_total{application=\"flyck\"}[5m]))",
+          "legendFormat": "Refund failures"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(increase(flyck_ai_support_escalations_total{application=\"flyck\"}[5m]))",
+          "legendFormat": "AI escalations"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0 },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      }
+    }
+  ]
+}

@@ -59,6 +59,15 @@ public class RiderOrderController {
         return ResponseEntity.ok(RiderOrderResponse.from(order, store));
     }
 
+    @PostMapping("/orders/{orderRef}/regenerate-otp")
+    public ResponseEntity<RiderOrderResponse> regenerateDeliveryOtp(
+            @PathVariable String orderRef,
+            @RequestAttribute("userId") Long riderId) {
+        Order order = orderService.regenerateDeliveryOtp(orderRef, riderId, false);
+        DarkStore store = storeRepo.findById(order.getStoreId()).orElse(null);
+        return ResponseEntity.ok(RiderOrderResponse.from(order, store));
+    }
+
     @PostMapping("/orders/{orderRef}/deliver")
     public ResponseEntity<RiderOrderResponse> confirmDelivery(
             @PathVariable String orderRef,

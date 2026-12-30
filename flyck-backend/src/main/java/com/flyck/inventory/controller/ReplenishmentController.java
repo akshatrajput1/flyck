@@ -14,7 +14,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.flyck.inventory.dto.ReplenishmentDtos.ClearanceMarkdownRequest;
 import com.flyck.inventory.dto.ReplenishmentDtos.CreateManualPoRequest;
+import com.flyck.inventory.dto.ReplenishmentDtos.ExpiringBatchDto;
 import com.flyck.inventory.dto.ReplenishmentDtos.MarkInTransitRequest;
 import com.flyck.inventory.dto.ReplenishmentDtos.PurchaseOrderDto;
 import com.flyck.inventory.dto.ReplenishmentDtos.ReceiveGrnRequest;
@@ -45,6 +47,18 @@ public class ReplenishmentController {
     @GetMapping("/api/v1/admin/suppliers")
     public List<Supplier> listSuppliers() {
         return replenishmentService.listSuppliers();
+    }
+
+    @GetMapping("/api/v1/admin/replenishment/expiring-soon")
+    public List<ExpiringBatchDto> listExpiringSoon(@RequestParam(required = false) Long storeId) {
+        return replenishmentService.listExpiringSoonBatches(storeId);
+    }
+
+    @PostMapping("/api/v1/admin/replenishment/batches/{batchId}/clearance")
+    public ExpiringBatchDto applyClearanceMarkdown(
+            @PathVariable Long batchId,
+            @Valid @RequestBody ClearanceMarkdownRequest req) {
+        return replenishmentService.applyClearanceMarkdown(batchId, req.discountPct());
     }
 
     @GetMapping("/api/v1/admin/purchase-orders")

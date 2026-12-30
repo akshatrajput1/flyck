@@ -21,7 +21,11 @@ COPY . .
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
-COPY --chown=nginx:nginx nginx.conf /etc/nginx/conf.d/default.conf
+# Optional extra https:// image origin (R2/CDN) appended to Nginx CSP img-src to match backend SecurityConfig
+ENV MEDIA_PUBLIC_ORIGIN=""
+RUN mkdir -p /etc/nginx/templates \
+    && chown -R nginx:nginx /etc/nginx/templates /etc/nginx/conf.d
+COPY --chown=nginx:nginx nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build --chown=nginx:nginx /app/dist /usr/share/nginx/html
 
 USER nginx

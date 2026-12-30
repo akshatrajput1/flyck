@@ -135,20 +135,30 @@ public class StoreCatalogService {
 
         List<Product> products = productRepo.findBySkuIn(inventoryMap.keySet());
         Map<String, Integer> liveStockBySku = resolveLiveStockBatch(storeId, products, inventoryMap);
+        Map<String, java.math.BigDecimal> priceBySku = products.stream()
+                .collect(Collectors.toMap(Product::getSku, p -> p.getSellingPrice() != null ? p.getSellingPrice() : java.math.BigDecimal.ZERO, (a, b) -> a));
         Map<String, List<BatchOptionDto>> batchesBySku = batchRepo
                 .findByStoreIdAndSkuInAndAvailableQuantityGreaterThanAndExpiryDateGreaterThanEqualOrderByExpiryDateAsc(
                         storeId, inventoryMap.keySet(), 0, java.time.LocalDate.now())
                 .stream()
                 .collect(Collectors.groupingBy(
                         InventoryBatch::getSku,
-                        Collectors.mapping(b -> new BatchOptionDto(
-                                b.getId(),
-                                b.getBatchCode(),
-                                b.getExpiryDate(),
-                                b.getRipenessTag(),
-                                b.computeFreshnessLabel(),
-                                b.getAvailableQuantity()
-                        ), Collectors.toList())
+                        Collectors.mapping(b -> {
+                            Integer pct = b.effectiveClearancePct();
+                            java.math.BigDecimal basePrice = priceBySku.get(b.getSku());
+                            java.math.BigDecimal clearancePrice = (pct != null && basePrice != null)
+                                    ? InventoryBatch.applyClearance(basePrice, pct) : null;
+                            return new BatchOptionDto(
+                                    b.getId(),
+                                    b.getBatchCode(),
+                                    b.getExpiryDate(),
+                                    b.getRipenessTag(),
+                                    b.computeFreshnessLabel(),
+                                    b.getAvailableQuantity(),
+                                    pct,
+                                    clearancePrice
+                            );
+                        }, Collectors.toList())
                 ));
 
         String normalizedQuery = query != null ? query.trim().toLowerCase(Locale.ROOT) : "";

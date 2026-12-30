@@ -126,6 +126,16 @@
             <version>1.20.0</version>
         </dependency>
 
+        <!-- Observability: Actuator + Micrometer Prometheus registry (versions managed by Boot 4.2 BOM, Java 21 compatible) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+
         <!-- Database, Migrations & Boilerplate -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

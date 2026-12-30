@@ -24,6 +24,8 @@ export interface VariantOption {
   sellingPrice: number;
   discountPercent: number;
   availableStock: number;
+  clearanceDiscountPct?: number | null;
+  clearancePrice?: number | string | null;
 }
 
 export interface CatalogProductCard {
@@ -66,6 +68,9 @@ export interface CatalogProductCard {
   notifySubscribed?: boolean;
   variants: VariantOption[];
   batches: BatchOption[];
+  clearanceDiscountPct?: number | null;
+  clearancePrice?: number | string | null;
+  preferredVariantSku?: string | null;
 }
 
 export interface PagedCatalogResponse {

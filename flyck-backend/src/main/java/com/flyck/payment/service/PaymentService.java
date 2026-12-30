@@ -20,6 +20,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.flyck.common.metrics.FlyckMetrics;
 import com.flyck.inventory.service.InventoryService;
 import com.flyck.notification.OrderConfirmedEmailEvent;
 import com.flyck.order.entity.Order;
@@ -210,9 +211,11 @@ public class PaymentService {
     @Transactional
     public WebhookOutcome handleRawWebhook(String eventId, String signature, byte[] rawBody) {
         if (razorpayConfig.getWebhookSecret() == null || razorpayConfig.getWebhookSecret().isBlank()) {
+            FlyckMetrics.paymentWebhookFailure();
             return WebhookOutcome.unauthorized("Razorpay webhook secret not configured");
         }
         if (!gatewayClient.verifyWebhookSignature(rawBody, signature)) {
+            FlyckMetrics.paymentWebhookFailure();
             return WebhookOutcome.unauthorized("Invalid X-Razorpay-Signature");
         }
 
@@ -220,9 +223,11 @@ public class PaymentService {
         try {
             root = gson.fromJson(new String(rawBody, StandardCharsets.UTF_8), JsonObject.class);
         } catch (Exception ex) {
+            FlyckMetrics.paymentWebhookFailure();
             return WebhookOutcome.badRequest("Malformed JSON webhook body");
         }
         if (root == null || !root.has("event")) {
+            FlyckMetrics.paymentWebhookFailure();
             return WebhookOutcome.badRequest("Missing event field");
         }
 
@@ -246,12 +251,17 @@ public class PaymentService {
             return WebhookOutcome.duplicate("Duplicate webhook event ignored");
         }
 
-        switch (eventType) {
-            case "payment.captured" -> processPaymentCapturedWebhook(root);
-            case "payment.failed" -> processPaymentFailedWebhook(root);
-            case "refund.processed" -> processRefundWebhook(root, RefundStatus.PROCESSED);
-            case "refund.failed" -> processRefundWebhook(root, RefundStatus.FAILED);
-            default -> log.info("Ignored unhandled Razorpay webhook event: {}", eventType);
+        try {
+            switch (eventType) {
+                case "payment.captured" -> processPaymentCapturedWebhook(root);
+                case "payment.failed" -> processPaymentFailedWebhook(root);
+                case "refund.processed" -> processRefundWebhook(root, RefundStatus.PROCESSED);
+                case "refund.failed" -> processRefundWebhook(root, RefundStatus.FAILED);
+                default -> log.info("Ignored unhandled Razorpay webhook event: {}", eventType);
+            }
+        } catch (RuntimeException ex) {
+            FlyckMetrics.paymentWebhookFailure();
+            throw ex;
         }
         return WebhookOutcome.ok("Processed " + eventType);
     }
@@ -458,6 +468,7 @@ public class PaymentService {
             return inNewTransaction(() -> markRefundProcessed(refundId, result.refundId(), result.status()));
         } catch (Exception ex) {
             log.error("Razorpay refund failed for {}: {}", refund.getOrderReference(), ex.getMessage());
+            FlyckMetrics.refundFailure();
             return inNewTransaction(() -> markRefundFailed(refundId, ex.getMessage()));
         }
     }
