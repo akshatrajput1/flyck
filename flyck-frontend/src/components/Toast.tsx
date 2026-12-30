@@ -170,7 +170,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         aria-live="polite"
         aria-atomic="true"
-        className="fixed top-16 right-4 sm:top-auto sm:bottom-6 sm:right-6 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-32px)] pointer-events-none"
+        className="fixed top-16 right-4 sm:top-auto sm:bottom-6 sm:right-6 z-[70] flex flex-col gap-2 max-w-sm w-[calc(100vw-32px)] pointer-events-none"
       >
         {toasts.map((toast) => (
           <ToastBanner key={toast.id} toast={toast} onDismiss={dismissToast} />

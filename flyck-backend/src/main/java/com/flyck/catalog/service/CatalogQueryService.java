@@ -187,16 +187,30 @@ public class CatalogQueryService {
 
         String fromSql = " FROM products p JOIN store_inventory si ON si.sku = p.sku " + where;
 
-        Long totalCount = jdbcTemplate.queryForObject("SELECT COUNT(*) " + fromSql, Long.class, params.toArray());
+        // Deduplicate by variant_group_id so pack-size siblings never render as duplicate cards
+        // in browse/search grids; each card exposes all sibling variants inside its selector dropdown.
+        String rankOrder = switch (sort != null ? sort.toLowerCase(Locale.ROOT) : "relevance") {
+            case "price_asc" -> " p.selling_price ASC, p.id ASC ";
+            case "price_desc" -> " p.selling_price DESC, p.id ASC ";
+            case "discount_desc" -> " CASE WHEN p.mrp > 0 THEN ((p.mrp - p.selling_price) / p.mrp) ELSE 0 END DESC, p.bestseller DESC, p.id ASC ";
+            case "protein_per_rupee" -> " (COALESCE(p.protein_grams, 0) / GREATEST(p.selling_price, 1)) DESC, p.selling_price ASC, p.id ASC ";
+            default -> " (si.available_stock > 0) DESC, p.bestseller DESC, p.is_sponsored DESC, p.id ASC ";
+        };
+
+        Long totalCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(DISTINCT COALESCE(NULLIF(p.variant_group_id, ''), p.sku)) " + fromSql,
+                Long.class,
+                params.toArray()
+        );
         long totalElements = totalCount != null ? totalCount : 0L;
         int totalPages = (int) Math.ceil((double) totalElements / safeSize);
 
-        String orderBy = switch (sort != null ? sort.toLowerCase(Locale.ROOT) : "relevance") {
-            case "price_asc" -> " ORDER BY p.selling_price ASC, p.id ASC ";
-            case "price_desc" -> " ORDER BY p.selling_price DESC, p.id ASC ";
-            case "discount_desc" -> " ORDER BY CASE WHEN p.mrp > 0 THEN ((p.mrp - p.selling_price) / p.mrp) ELSE 0 END DESC, p.bestseller DESC ";
-            case "protein_per_rupee" -> " ORDER BY (COALESCE(p.protein_grams, 0) / GREATEST(p.selling_price, 1)) DESC, p.selling_price ASC ";
-            default -> " ORDER BY (si.available_stock > 0) DESC, p.bestseller DESC, p.is_sponsored DESC, p.id ASC ";
+        String outerOrderBy = switch (sort != null ? sort.toLowerCase(Locale.ROOT) : "relevance") {
+            case "price_asc" -> " ORDER BY r.selling_price ASC, r.id ASC ";
+            case "price_desc" -> " ORDER BY r.selling_price DESC, r.id ASC ";
+            case "discount_desc" -> " ORDER BY CASE WHEN r.mrp > 0 THEN ((r.mrp - r.selling_price) / r.mrp) ELSE 0 END DESC, r.bestseller DESC, r.id ASC ";
+            case "protein_per_rupee" -> " ORDER BY (r.protein_grams / GREATEST(r.selling_price, 1)) DESC, r.selling_price ASC, r.id ASC ";
+            default -> " ORDER BY (r.available_stock > 0) DESC, r.bestseller DESC, r.is_sponsored DESC, r.id ASC ";
         };
 
         List<Object> pageParams = new ArrayList<>(params);
@@ -205,19 +219,29 @@ public class CatalogQueryService {
 
         List<RawProductRow> rawRows = jdbcTemplate.query(
                 """
-                SELECT p.id, p.sku, p.slug, p.name, p.brand, p.category, p.category_slug,
-                       p.sub_category, p.sub_category_slug, p.variant_group_id, p.unit,
-                       p.pack_size_display, p.unit_value, p.unit_label, p.unit_price_label,
-                       p.short_highlight, p.mrp, p.selling_price, p.dietary_type,
-                       COALESCE(p.protein_grams, 0.0) AS protein_grams,
-                       COALESCE(p.calories, 0) AS calories,
-                       COALESCE(p.allergens, '') AS allergens,
-                       COALESCE(p.is_sponsored, false) AS is_sponsored,
-                       p.sponsor_tag,
-                       COALESCE(p.bestseller, false) AS bestseller,
-                       si.available_stock,
-                       p.image_key, p.image_url, p.image_source, p.image_license, p.image_attribution
-                """ + fromSql + orderBy + " LIMIT ? OFFSET ? ",
+                WITH ranked AS (
+                    SELECT p.id, p.sku, p.slug, p.name, p.brand, p.category, p.category_slug,
+                           p.sub_category, p.sub_category_slug, p.variant_group_id, p.unit,
+                           p.pack_size_display, p.unit_value, p.unit_label, p.unit_price_label,
+                           p.short_highlight, p.mrp, p.selling_price, p.dietary_type,
+                           COALESCE(p.protein_grams, 0.0) AS protein_grams,
+                           COALESCE(p.calories, 0) AS calories,
+                           COALESCE(p.allergens, '') AS allergens,
+                           COALESCE(p.is_sponsored, false) AS is_sponsored,
+                           p.sponsor_tag,
+                           COALESCE(p.bestseller, false) AS bestseller,
+                           si.available_stock,
+                           p.image_key, p.image_url, p.image_source, p.image_license, p.image_attribution,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY COALESCE(NULLIF(p.variant_group_id, ''), p.sku)
+                               ORDER BY
+                """ + rankOrder + """
+                           ) AS rn
+                """ + fromSql + """
+                )
+                SELECT r.* FROM ranked r
+                WHERE r.rn = 1
+                """ + outerOrderBy + " LIMIT ? OFFSET ? ",
                 (rs, rowNum) -> mapRawRow(rs),
                 pageParams.toArray()
         );

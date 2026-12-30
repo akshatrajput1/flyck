@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" fill="none">
-  <rect width="240" height="240" rx="32" fill="#f3f4f6"/>
-  <circle cx="120" cy="108" r="54" fill="#ffffff" fill-opacity="0.88"/>
+  <circle cx="120" cy="108" r="54" fill="#808080" fill-opacity="0.10"/>
   <rect x="86" y="76" width="68" height="64" rx="18" stroke="#374151" stroke-width="5" fill="#374151" fill-opacity="0.10"/>
   <circle cx="120" cy="108" r="14" fill="#374151"/>
   <text x="120" y="196" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="16" font-weight="700" letter-spacing="-0.3" fill="#374151">Care</text>

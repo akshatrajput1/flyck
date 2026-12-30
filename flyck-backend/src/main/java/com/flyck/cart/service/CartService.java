@@ -2,13 +2,20 @@ package com.flyck.cart.service;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.flyck.cart.dto.AddToCartRequest;
+import com.flyck.cart.dto.CartItemDto;
 import com.flyck.cart.entity.CartItem;
 import com.flyck.cart.repository.CartItemRepository;
+import com.flyck.catalog.entity.Product;
+import com.flyck.catalog.repository.ProductRepository;
 import com.flyck.inventory.entity.InventoryBatch;
 import com.flyck.inventory.entity.StoreInventory;
 import com.flyck.inventory.repository.InventoryBatchRepository;
@@ -23,6 +30,7 @@ public class CartService {
     private final CartItemRepository cartRepo;
     private final StoreInventoryRepository inventoryRepo;
     private final InventoryBatchRepository batchRepo;
+    private final ProductRepository productRepo;
 
     @Transactional
     public List<CartItem> updateCartItem(Long userId, AddToCartRequest req) {
@@ -92,6 +100,51 @@ public class CartService {
 
     public List<CartItem> getUserCart(Long userId) {
         return cartRepo.findByUserId(userId);
+    }
+
+    public List<CartItemDto> enrichCartItems(List<CartItem> items) {
+        if (items.isEmpty()) {
+            return List.of();
+        }
+        Set<String> skus = items.stream().map(CartItem::getSku).collect(Collectors.toSet());
+        Long storeId = items.get(0).getStoreId();
+
+        Map<String, Product> productsBySku = productRepo.findBySkuIn(skus).stream()
+                .collect(Collectors.toMap(Product::getSku, Function.identity(), (a, b) -> a));
+        Map<String, StoreInventory> invBySku = inventoryRepo.findByStoreIdAndSkuIn(storeId, skus).stream()
+                .collect(Collectors.toMap(StoreInventory::getSku, Function.identity(), (a, b) -> a));
+
+        return items.stream().map(c -> {
+            Product p = productsBySku.get(c.getSku());
+            StoreInventory inv = invBySku.get(c.getSku());
+            String rawImg = p != null ? p.getImageUrl() : null;
+            String cleanImg = (rawImg != null && !rawImg.isBlank()
+                    && !"/products/categories/default.webp".equals(rawImg.trim())) ? rawImg.trim() : null;
+            String packSize = p != null
+                    ? ((p.getPackSizeDisplay() != null && !p.getPackSizeDisplay().isBlank())
+                            ? p.getPackSizeDisplay() : p.getUnit())
+                    : null;
+            return new CartItemDto(
+                    c.getId(),
+                    c.getUserId(),
+                    c.getStoreId(),
+                    c.getSku(),
+                    c.getQuantity(),
+                    c.getBatchId(),
+                    c.getFreshnessTag(),
+                    c.getUpdatedAt(),
+                    p != null ? p.getName() : null,
+                    p != null ? p.getBrand() : null,
+                    p != null ? p.getUnit() : null,
+                    packSize,
+                    p != null ? p.getSellingPrice() : null,
+                    p != null ? p.getMrp() : null,
+                    p != null ? p.getImageKey() : null,
+                    cleanImg,
+                    p != null ? p.getCategorySlug() : null,
+                    inv != null ? inv.getAvailableStock() : null
+            );
+        }).toList();
     }
 
     @Transactional

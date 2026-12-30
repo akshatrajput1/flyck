@@ -258,6 +258,16 @@ export interface CartItem {
   batchId?: number | null;
   freshnessTag?: string | null;
   updatedAt: string;
+  productName?: string | null;
+  brand?: string | null;
+  unit?: string | null;
+  packSizeDisplay?: string | null;
+  unitPrice?: number | null;
+  mrp?: number | null;
+  imageKey?: string | null;
+  imageUrl?: string | null;
+  categorySlug?: string | null;
+  availableStock?: number | null;
 }
 
 export interface OrderItem {

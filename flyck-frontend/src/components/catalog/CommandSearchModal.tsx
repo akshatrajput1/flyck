@@ -226,7 +226,11 @@ export default function CommandSearchModal({
                     Categories
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {results.categories.map((c) => (
+                    {Array.from(
+                      new Map(
+                        results.categories.map((c) => [`${c.parentSlug}-${c.slug}`, c]),
+                      ).values(),
+                    ).map((c) => (
                       <button
                         key={`${c.parentSlug}-${c.slug}`}
                         type="button"

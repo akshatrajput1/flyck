@@ -252,6 +252,18 @@ export default function CustomerPage({
         categorySlug: p.categorySlug,
         packSizeDisplay: p.packSizeDisplay ?? p.unit,
       };
+      // Also index every pack-size variant so switched SKUs resolve instantly before server echo
+      p.variants?.forEach((v) => {
+        nextMeta[v.sku] = {
+          name: p.name,
+          sellingPrice: Number(v.sellingPrice),
+          availableStock: v.availableStock,
+          imageKey: p.imageKey,
+          imageUrl: p.imageUrl,
+          categorySlug: p.categorySlug,
+          packSizeDisplay: v.unit,
+        };
+      });
     });
     setSkuMeta((prev) => ({ ...prev, ...nextMeta }));
 
@@ -413,6 +425,7 @@ export default function CustomerPage({
           copy[existingIdx] = { ...copy[existingIdx], quantity: nextQty };
           return copy;
         }
+        const meta = skuMeta[sku];
         const inserted: CartItem = {
           id: Date.now(),
           userId: prevItem?.userId ?? 0,
@@ -420,8 +433,14 @@ export default function CustomerPage({
           sku,
           quantity: nextQty,
           batchId: batchId ?? null,
-          freshnessTag: null,
+          freshnessTag: prevItem?.freshnessTag ?? null,
           updatedAt: new Date().toISOString(),
+          productName: prevItem?.productName ?? productName ?? meta?.name ?? null,
+          packSizeDisplay: prevItem?.packSizeDisplay ?? meta?.packSizeDisplay ?? null,
+          unitPrice: prevItem?.unitPrice ?? meta?.sellingPrice ?? null,
+          imageKey: prevItem?.imageKey ?? meta?.imageKey ?? null,
+          imageUrl: prevItem?.imageUrl ?? meta?.imageUrl ?? null,
+          categorySlug: prevItem?.categorySlug ?? meta?.categorySlug ?? null,
         };
         if (restoreIndex !== undefined && restoreIndex >= 0 && restoreIndex <= prev.length) {
           const copy = [...prev];
@@ -463,7 +482,7 @@ export default function CustomerPage({
         if (prevQty === 0 && nextQty === 1 && productName) {
           showToast(`Added ${productName}`);
         } else if (prevQty > 0 && nextQty === 0 && prevItem) {
-          const itemLabel = skuMeta[sku]?.name ?? productName ?? sku;
+          const itemLabel = prevItem.productName ?? skuMeta[sku]?.name ?? productName ?? sku;
           showToast(`Removed ${itemLabel}`, "info", {
             actionLabel: "Undo",
             onAction: () => {
@@ -1402,7 +1421,18 @@ export default function CustomerPage({
                   <div ref={cartListRef} className="divide-y apple-hairline">
                     {cart.map((c) => {
                       const meta = skuMeta[c.sku];
-                      const unitPrice = meta?.sellingPrice ?? 0;
+                      const displayName = c.productName ?? meta?.name ?? null;
+                      const displayPack =
+                        c.packSizeDisplay ?? c.unit ?? meta?.packSizeDisplay ?? null;
+                      const resolvedPrice =
+                        c.unitPrice != null
+                          ? Number(c.unitPrice)
+                          : meta?.sellingPrice != null
+                            ? Number(meta.sellingPrice)
+                            : null;
+                      const imgKey = c.imageKey ?? meta?.imageKey;
+                      const imgUrl = c.imageUrl ?? meta?.imageUrl;
+                      const catSlug = c.categorySlug ?? meta?.categorySlug;
                       return (
                         <div
                           key={c.sku}
@@ -1412,22 +1442,30 @@ export default function CustomerPage({
                           <div className="flex items-center gap-3 min-w-0">
                             <div className="w-11 h-11 rounded-[8px] overflow-hidden shrink-0">
                               <ProductMedia
-                                imageKey={meta?.imageKey}
-                                imageUrl={meta?.imageUrl}
-                                categorySlug={meta?.categorySlug}
-                                alt={meta?.name ?? c.sku}
+                                imageKey={imgKey}
+                                imageUrl={imgUrl}
+                                categorySlug={catSlug}
+                                alt={displayName ?? "Basket item"}
                                 size={88}
                                 imgClassName="p-1"
                                 iconSizeClass="w-5 h-5"
                               />
                             </div>
                             <div className="min-w-0">
-                              <div className="text-xs font-semibold text-[var(--flyck-text)] truncate">
-                                {meta?.name ?? c.sku}
-                              </div>
+                              {displayName ? (
+                                <div className="text-xs font-semibold text-[var(--flyck-text)] truncate">
+                                  {displayName}
+                                </div>
+                              ) : (
+                                <div className="flyck-skeleton h-3.5 w-32 rounded-[4px] mb-1" />
+                              )}
                               <div className="text-[11px] text-[var(--flyck-text-secondary)] tabular-nums">
-                                {meta?.packSizeDisplay ? `${meta.packSizeDisplay} • ` : ""}
-                                ₹{unitPrice.toFixed(0)} × {c.quantity}
+                                {displayPack ? `${displayPack} • ` : ""}
+                                {resolvedPrice != null ? (
+                                  <>₹{resolvedPrice.toFixed(0)} × {c.quantity}</>
+                                ) : (
+                                  <>Qty {c.quantity}</>
+                                )}
                                 {c.freshnessTag ? ` • ${c.freshnessTag}` : ""}
                               </div>
                             </div>
@@ -1518,7 +1556,7 @@ export default function CustomerPage({
                             }}
                             className={`h-7 px-2 rounded-full text-[11px] font-semibold border cursor-pointer tabular-nums ${
                               riderTip === t
-                                ? "bg-[var(--flyck-accent)] text-white border-transparent"
+                                ? "bg-[var(--flyck-accent)] text-[var(--accent-ink)] border-transparent"
                                 : "border-[var(--flyck-border)] bg-[var(--flyck-surface)] text-[var(--flyck-text-secondary)]"
                             }`}
                           >

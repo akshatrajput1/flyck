@@ -91,6 +91,30 @@ public class PgVectorSearchService {
             String dietaryPreference,
             String excludeAllergen,
             int limit) {
+        return searchStoreProductsInternal(storeId, queryText, dietaryPreference, excludeAllergen, limit, false);
+    }
+
+    /**
+     * Culinary-only vector search for Dish-to-Cart: excludes non-food departments
+     * (pet care, cleaning, personal care, home & office, baby care, pharma, pooja)
+     * strictly BEFORE similarity ranking and sponsored tie-breaking.
+     */
+    public List<ProductMatchDto> searchFoodProducts(
+            Long storeId,
+            String queryText,
+            String dietaryPreference,
+            String excludeAllergen,
+            int limit) {
+        return searchStoreProductsInternal(storeId, queryText, dietaryPreference, excludeAllergen, limit, true);
+    }
+
+    private List<ProductMatchDto> searchStoreProductsInternal(
+            Long storeId,
+            String queryText,
+            String dietaryPreference,
+            String excludeAllergen,
+            int limit,
+            boolean foodOnly) {
         String dietFilter = (dietaryPreference != null && !dietaryPreference.isBlank()
                 && !"ALL".equalsIgnoreCase(dietaryPreference))
                 ? dietaryPreference.trim().toUpperCase()
@@ -132,6 +156,14 @@ public class PgVectorSearchService {
                        OR (CAST(? AS text) = 'VEG' AND p.dietary_type = 'VEGAN')
                        OR (CAST(? AS text) = 'EGG' AND p.dietary_type IN ('VEG', 'VEGAN', 'EGG'))
                   )
+                  AND (
+                       CAST(? AS boolean) = false
+                       OR COALESCE(p.category_slug, '') NOT IN (
+                           'pet-care', 'cleaning-essentials', 'personal-care-and-grooming',
+                           'home-and-office', 'baby-care', 'pharma-and-wellness',
+                           'pooja-festive-and-essentials'
+                       )
+                  )
                   AND (CAST(? AS text) IS NULL OR COALESCE(p.allergens, '') NOT ILIKE ('%' || CAST(? AS text) || '%') ESCAPE '\\')
                 ORDER BY final_score DESC, p.bestseller DESC
                 LIMIT ?
@@ -155,6 +187,7 @@ public class PgVectorSearchService {
                 ),
                 vecLiteral, vecLiteral, SPONSORED_COSINE_BOOST, storeId,
                 dietFilter, dietFilter, dietFilter, dietFilter,
+                foodOnly,
                 allergenFilter, allergenFilter,
                 safeLimit
         );

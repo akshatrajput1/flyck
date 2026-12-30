@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.flyck.cart.dto.AddToCartRequest;
 import com.flyck.cart.dto.BillPreviewDto;
+import com.flyck.cart.dto.CartItemDto;
 import com.flyck.cart.dto.CartQuote;
 import com.flyck.cart.entity.CartItem;
 import com.flyck.cart.service.CartService;
@@ -39,15 +40,15 @@ public class CartController {
             @RequestAttribute("userId") Long userId,
             @Valid @RequestBody AddToCartRequest req) {
         try {
-            return ResponseEntity.ok(cartService.updateCartItem(userId, req));
+            return ResponseEntity.ok(cartService.enrichCartItems(cartService.updateCartItem(userId, req)));
         } catch (IllegalStateException | IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
     }
 
     @GetMapping
-    public List<CartItem> getMyCart(@RequestAttribute("userId") Long userId) {
-        return cartService.getUserCart(userId);
+    public List<CartItemDto> getMyCart(@RequestAttribute("userId") Long userId) {
+        return cartService.enrichCartItems(cartService.getUserCart(userId));
     }
 
     @GetMapping("/bill-preview")

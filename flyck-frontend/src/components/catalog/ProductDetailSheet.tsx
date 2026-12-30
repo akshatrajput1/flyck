@@ -295,7 +295,12 @@ export default function ProductDetailSheet({
                             <button
                               key={v.sku}
                               type="button"
-                              onClick={() => setSelectedSku(v.sku)}
+                              onClick={() => {
+                                setSelectedSku(v.sku);
+                                setSelectedBatchId(
+                                  v.sku === p.sku ? p.batches?.[0]?.batchId : undefined,
+                                );
+                              }}
                               className={`btn-tactile px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer tabular-nums ${
                                 selected
                                   ? "bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-ink)]"
@@ -435,7 +440,12 @@ export default function ProductDetailSheet({
                   <button
                     type="button"
                     onClick={() =>
-                      onUpdateCart(activeSku, 1, p.name, selectedBatchId)
+                      onUpdateCart(
+                        activeSku,
+                        1,
+                        p.name,
+                        activeSku === p.sku ? selectedBatchId : undefined,
+                      )
                     }
                     className="h-11 px-6 rounded-full apple-btn-primary text-sm font-bold cursor-pointer"
                   >

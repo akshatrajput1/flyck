@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { X, Loader2, ArrowLeftRight, ShoppingBag } from "lucide-react";
 import { apiFetch, getErrorMessage } from "../../api/client";
 import { useToast } from "../Toast";
@@ -60,6 +60,7 @@ export default function AiChefGoalModal({
       setCheckedSkus(next);
       setSwappedSku({});
     } catch (err: unknown) {
+      setGoalResult(null);
       setError(getErrorMessage(err));
     } finally {
       setLoading(false);
@@ -77,6 +78,7 @@ export default function AiChefGoalModal({
       });
       setGoalResult(res);
     } catch (err: unknown) {
+      setGoalResult(null);
       setError(getErrorMessage(err));
     } finally {
       setLoading(false);
@@ -100,6 +102,7 @@ export default function AiChefGoalModal({
       showToast(`Added ${toAdd.length} item(s) to basket`);
       onClose();
     } catch (err: unknown) {
+      setGoalResult(null);
       setError(getErrorMessage(err));
     } finally {
       setLoading(false);
@@ -116,6 +119,7 @@ export default function AiChefGoalModal({
       showToast(`Added ${goalResult.selectedItems.length} optimized item(s)`);
       onClose();
     } catch (err: unknown) {
+      setGoalResult(null);
       setError(getErrorMessage(err));
     } finally {
       setLoading(false);

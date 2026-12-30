@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import {
   Play,
   CheckCircle2,
@@ -49,7 +49,7 @@ function SlaBadge({ slaDeadline }: { slaDeadline: string }) {
       }`}
     >
       <Clock className="w-3 h-3" />
-      {overdue ? `-${mins}:${secs}` : `${mins}:${secs}`}
+      {overdue ? "Overdue" : `${mins}:${secs}`}
     </span>
   );
 }
@@ -412,8 +412,10 @@ export default function PickerPage() {
                             />
                             <button
                               type="button"
+                              disabled={busy}
                               onClick={async () => {
                                 const code = (batchDraft[item.itemId] ?? item.expectedBatchCode ?? "").trim();
+                                setBusy(true);
                                 try {
                                   await apiFetch(`/picker/orders/${activeManifest.orderReference}/items/${item.itemId}/verify-batch`, {
                                     method: "POST",
@@ -423,19 +425,29 @@ export default function PickerPage() {
                                   await loadManifest(activeManifest.orderReference);
                                 } catch (e: unknown) {
                                   setError(getErrorMessage(e));
+                                } finally {
+                                  setBusy(false);
                                 }
                               }}
-                              className="h-8 px-2.5 rounded-full bg-[var(--flyck-studio)] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              className="h-8 px-2.5 rounded-full bg-[var(--flyck-studio)] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                             >
                               <ScanBarcode className="w-3.5 h-3.5" /> Verify
                             </button>
                             <button
                               type="button"
+                              disabled={busy}
                               onClick={async () => {
-                                await apiFetch(`/picker/orders/${activeManifest.orderReference}/items/${item.itemId}/toggle`, { method: "POST" });
-                                await loadManifest(activeManifest.orderReference);
+                                setBusy(true);
+                                try {
+                                  await apiFetch(`/picker/orders/${activeManifest.orderReference}/items/${item.itemId}/toggle`, { method: "POST" });
+                                  await loadManifest(activeManifest.orderReference);
+                                } catch (e: unknown) {
+                                  setError(getErrorMessage(e));
+                                } finally {
+                                  setBusy(false);
+                                }
                               }}
-                              className={`h-8 px-3 rounded-full font-semibold cursor-pointer ${
+                              className={`h-8 px-3 rounded-full font-semibold cursor-pointer disabled:opacity-50 ${
                                 isPicked ? "apple-btn-primary" : "border apple-hairline bg-[var(--flyck-surface)]"
                               }`}
                             >

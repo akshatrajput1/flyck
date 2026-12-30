@@ -56,11 +56,19 @@ public class EmbeddingService {
         Map<String, String> synonyms = Map.ofEntries(
                 Map.entry("curd", "dairy milk yogurt"),
                 Map.entry("dahi", "dairy milk yogurt"),
-                Map.entry("protein", "eggs paneer milk oats peanut"),
+                Map.entry("protein", "eggs paneer milk oats peanut chicken"),
                 Map.entry("breakfast", "bread milk eggs oats"),
                 Map.entry("snack", "chips lays kurkure munch"),
                 Map.entry("veggie", "tomatoes fresh vegetables"),
-                Map.entry("drink", "cola coke soda beverage")
+                Map.entry("drink", "cola coke soda beverage"),
+                Map.entry("egg", "eggs white farm eggoz"),
+                Map.entry("eggs", "egg white farm eggoz"),
+                Map.entry("omelette", "eggs butter cheese pepper onion"),
+                Map.entry("cheddar", "cheese mozzarella butter dairy"),
+                Map.entry("capsicum", "bell pepper vegetable fresh"),
+                Map.entry("oil", "sunflower mustard cooking ghee"),
+                Map.entry("butter", "table pasteurized dairy amul"),
+                Map.entry("pepper", "black spice masala seasoning")
         );
 
         for (String token : tokens) {

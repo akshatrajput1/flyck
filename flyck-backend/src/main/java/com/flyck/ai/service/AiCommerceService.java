@@ -153,6 +153,27 @@ public class AiCommerceService {
         );
     }
 
+    private static final java.util.Set<String> UNMATCHED_PANTRY_STAPLES = java.util.Set.of(
+            "water", "tap water", "warm water", "cold water", "ice water", "hot water", "ice");
+
+    private static final java.util.Map<String, java.util.List<String>> CULINARY_TOKEN_SYNONYMS = java.util.Map.ofEntries(
+            java.util.Map.entry("egg", java.util.List.of("egg", "eggs")),
+            java.util.Map.entry("eggs", java.util.List.of("egg", "eggs")),
+            java.util.Map.entry("cheddar", java.util.List.of("cheese", "mozzarella", "cheddar")),
+            java.util.Map.entry("cheese", java.util.List.of("cheese", "mozzarella", "paneer")),
+            java.util.Map.entry("bell", java.util.List.of("capsicum", "tomato", "onion", "vegetable")),
+            java.util.Map.entry("capsicum", java.util.List.of("capsicum", "pepper")),
+            java.util.Map.entry("butter", java.util.List.of("butter", "ghee")),
+            java.util.Map.entry("oil", java.util.List.of("oil", "sunflower", "mustard", "olive")),
+            java.util.Map.entry("salt", java.util.List.of("salt")),
+            java.util.Map.entry("pepper", java.util.List.of("pepper", "mirch")),
+            java.util.Map.entry("onion", java.util.List.of("onion", "onions")),
+            java.util.Map.entry("tomato", java.util.List.of("tomato", "tomatoes")),
+            java.util.Map.entry("spinach", java.util.List.of("spinach", "palak")),
+            java.util.Map.entry("coriander", java.util.List.of("coriander", "dhania")),
+            java.util.Map.entry("milk", java.util.List.of("milk"))
+    );
+
     private List<DishIngredientMatch> mapIngredients(
             Long storeId,
             List<DishIngredient> ingredients,
@@ -164,10 +185,26 @@ public class AiCommerceService {
         }
         List<DishIngredientMatch> result = new ArrayList<>();
         for (DishIngredient ing : ingredients) {
-            List<ProductMatchDto> matches = vectorSearch.searchStoreProducts(
-                    storeId, ing.name(), dietaryPreference, excludeAllergen, 5);
-            ProductMatchDto primary = matches.isEmpty() ? null : matches.get(0);
-            ProductMatchDto sponsoredSwap = matches.stream()
+            String rawName = ing.name() == null ? "" : ing.name().trim().toLowerCase(java.util.Locale.ROOT);
+            if (UNMATCHED_PANTRY_STAPLES.contains(rawName)) {
+                result.add(new DishIngredientMatch(ing.name(), ing.quantityHint(), false, false, null, null));
+                continue;
+            }
+
+            List<ProductMatchDto> rawCandidates = vectorSearch.searchFoodProducts(
+                    storeId, ing.name(), dietaryPreference, excludeAllergen, 25);
+
+            // Enforce lexical culinary relevance + base similarity floor BEFORE sponsored boost
+            List<ProductMatchDto> relevant = rawCandidates.stream()
+                    .filter(m -> isIngredientRelevant(rawName, m))
+                    .sorted(Comparator
+                            .comparingInt((ProductMatchDto m) -> lexicalHitScore(rawName, m)).reversed()
+                            .thenComparingDouble(m -> m.baseSimilarity() + (m.sponsored() ? PgVectorSearchService.SPONSORED_COSINE_BOOST : 0.0))
+                            .reversed())
+                    .toList();
+
+            ProductMatchDto primary = relevant.isEmpty() ? null : relevant.get(0);
+            ProductMatchDto sponsoredSwap = relevant.stream()
                     .filter(ProductMatchDto::sponsored)
                     .filter(m -> primary == null || !m.sku().equals(primary.sku()))
                     .findFirst()
@@ -177,11 +214,58 @@ public class AiCommerceService {
                     ing.name(),
                     ing.quantityHint(),
                     ing.core(),
-                    autoChecked,
+                    autoChecked && primary != null,
                     primary,
                     sponsoredSwap
             ));
         }
         return result;
+    }
+
+    private boolean isIngredientRelevant(String ingredientName, ProductMatchDto match) {
+        return lexicalHitScore(ingredientName, match) > 0;
+    }
+
+    private int lexicalHitScore(String ingredientName, ProductMatchDto match) {
+        String nameLow = match.name() != null ? match.name().toLowerCase(java.util.Locale.ROOT) : "";
+        String catLow = match.category() != null ? match.category().toLowerCase(java.util.Locale.ROOT) : "";
+        // Strip brand prefix tokens like "Eggoz" when matching eggs against milk/yogurt!
+        String brandLow = match.brand() != null ? match.brand().toLowerCase(java.util.Locale.ROOT) : "";
+        String nameNoBrand = (!brandLow.isEmpty() && nameLow.startsWith(brandLow + " "))
+                ? nameLow.substring(brandLow.length() + 1)
+                : nameLow;
+
+        int score = 0;
+        for (String tok : ingredientName.split("[^a-z0-9]+")) {
+            if (tok.length() < 3 || "fresh".equals(tok) || "large".equals(tok) || "black".equals(tok)
+                    || "red".equals(tok) || "green".equals(tok) || "bell".equals(tok) || "chopped".equals(tok)
+                    || "diced".equals(tok) || "sliced".equals(tok) || "tbsp".equals(tok) || "tsp".equals(tok)) {
+                continue;
+            }
+            // Reject "peanut butter" when looking for dairy "butter"
+            if ("butter".equals(tok) && nameNoBrand.contains("peanut")) {
+                continue;
+            }
+            // Reject sweets/chocolates/biscuits/snacks when looking for staple dairy milk/eggs/pepper/sugar
+            if ("milk".equals(tok) && (catLow.contains("sweet") || catLow.contains("bakery")
+                    || nameNoBrand.contains("chocolate") || nameNoBrand.contains("silk") || nameNoBrand.contains("cookie"))) {
+                continue;
+            }
+            if ("sugar".equals(tok) && (nameNoBrand.contains("sugar-free") || nameNoBrand.contains("no-added-sugar")
+                    || nameNoBrand.contains("zero sugar"))) {
+                continue;
+            }
+            if ("pepper".equals(tok) && (catLow.contains("munchie") || catLow.contains("snack") || catLow.contains("tea"))) {
+                continue;
+            }
+            List<String> variants = CULINARY_TOKEN_SYNONYMS.getOrDefault(tok, List.of(tok));
+            for (String v : variants) {
+                if (nameNoBrand.contains(v)) {
+                    score += v.equals(tok) ? 2 : 1;
+                    break;
+                }
+            }
+        }
+        return score;
     }
 }

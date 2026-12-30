@@ -214,7 +214,7 @@ export default function ProductCard({
                 activeSku,
                 1,
                 product.name,
-                product.batches?.[0]?.batchId,
+                activeSku === product.sku ? product.batches?.[0]?.batchId : undefined,
               )
             }
             className="btn-tactile h-9 min-w-[68px] px-3 rounded-full border border-[var(--border-strong)] bg-[var(--surface-2)] text-[var(--ink-primary)] hover:bg-[var(--accent)] hover:border-[var(--accent)] hover:text-[var(--accent-ink)] text-xs font-bold cursor-pointer"
