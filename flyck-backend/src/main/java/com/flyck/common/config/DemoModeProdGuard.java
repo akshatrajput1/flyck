@@ -20,11 +20,19 @@ public class DemoModeProdGuard {
     @Value("${flyck.demo-mode:false}")
     private boolean demoMode;
 
+    @Value("${flyck.auto-fulfill-pos:false}")
+    private boolean autoFulfillPos;
+
     @PostConstruct
     void verifyNotDemoInProd() {
-        if (demoMode && environment.acceptsProfiles(Profiles.of("prod", "production"))) {
+        boolean isProd = environment.acceptsProfiles(Profiles.of("prod", "production"));
+        if (demoMode && isProd) {
             throw new IllegalStateException(
                     "Refusing to start: flyck.demo-mode=true is forbidden when prod/production profile is active.");
+        }
+        if (autoFulfillPos && isProd) {
+            throw new IllegalStateException(
+                    "Refusing to start: flyck.auto-fulfill-pos=true is forbidden when prod/production profile is active.");
         }
     }
 }

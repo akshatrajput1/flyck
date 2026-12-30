@@ -63,6 +63,7 @@ public class InventoryLedger {
         ORDER_CANCELLED_RESTOCK,
         SUBSTITUTION_SWAPPED,
         RESTOCK_RECEIVED,
+        PURCHASE_RECEIPT,
         DAMAGED_REPORTED
     }
 }

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { X, Leaf, Minus, Plus, Heart } from "lucide-react";
+import { X, Leaf, Minus, Plus, Heart, Bell, BellOff } from "lucide-react";
 import { fetchProductDetail } from "../../api/catalog";
 import { apiFetch } from "../../api/client";
+import { subscribeRestock, unsubscribeRestock } from "../../api/replenishment";
 import type { ProductDetailResponse } from "../../types/catalog";
 import MorphIcon from "../ui/MorphIcon";
 import AnimatedNumber from "../ui/AnimatedNumber";
@@ -45,6 +46,8 @@ export default function ProductDetailSheet({
   );
   const [loading, setLoading] = useState(Boolean(slugOrSku));
   const [savedSkus, setSavedSkus] = useState<string[]>([]);
+  const [notifySubscribed, setNotifySubscribed] = useState(false);
+  const [notifyBusy, setNotifyBusy] = useState(false);
 
   useLayoutEffect(() => {
     const el = sheetRef.current;
@@ -149,6 +152,7 @@ export default function ProductDetailSheet({
         setDetail(res);
         setSelectedSku(res.product.sku);
         setSelectedBatchId(res.product.batches?.[0]?.batchId);
+        setNotifySubscribed(Boolean(res.product.notifySubscribed));
       })
       .catch(() => {
         if (!cancelled) setDetail(null);
@@ -433,9 +437,41 @@ export default function ProductDetailSheet({
                 </div>
 
                 {activeStock <= 0 ? (
-                  <span className="px-4 py-2 rounded-full bg-[var(--surface-3)] text-xs font-semibold text-[var(--ink-muted)]">
-                    Out of stock
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {p.restockStatus && (
+                      <span className="text-[11px] font-medium text-[var(--ink-secondary)] tabular-nums">
+                        Restocking
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={notifyBusy}
+                      onClick={async () => {
+                        setNotifyBusy(true);
+                        try {
+                          if (notifySubscribed) {
+                            await unsubscribeRestock(storeId, activeSku);
+                            setNotifySubscribed(false);
+                          } else {
+                            await subscribeRestock(storeId, activeSku);
+                            setNotifySubscribed(true);
+                          }
+                        } catch {
+                          // ignore if unauthenticated
+                        } finally {
+                          setNotifyBusy(false);
+                        }
+                      }}
+                      className={`btn-tactile h-11 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                        notifySubscribed
+                          ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                          : "border border-[var(--border-strong)] bg-[var(--surface-2)] text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      {notifySubscribed ? <BellOff className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+                      {notifySubscribed ? "Restock alert on" : "Notify me"}
+                    </button>
+                  </div>
                 ) : qty === 0 ? (
                   <button
                     type="button"

@@ -57,6 +57,8 @@ flyck:
     secure-cookies: ${FLYCK_SECURE_COOKIES:true}
   seed:
     catalog: ${FLYCK_SEED_CATALOG:true}
+  auto-fulfill-pos: ${FLYCK_AUTO_FULFILL_POS:false}
+  auto-fulfill-pos-step-seconds: ${FLYCK_AUTO_FULFILL_POS_STEP_SECONDS:25}
   payment:
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
     webhook-max-skew-seconds: ${PAYMENT_WEBHOOK_MAX_SKEW_SECONDS:300}

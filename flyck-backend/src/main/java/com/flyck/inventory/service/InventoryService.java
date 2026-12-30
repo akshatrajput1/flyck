@@ -5,7 +5,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
-import java.util.UUID;
 
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -19,14 +18,12 @@ import com.flyck.inventory.entity.InventoryLedger;
 import com.flyck.inventory.entity.InventoryLedger.MovementType;
 import com.flyck.inventory.entity.InventoryReservation;
 import com.flyck.inventory.entity.InventoryReservation.ReservationStatus;
-import com.flyck.inventory.entity.PurchaseOrder;
-import com.flyck.inventory.entity.PurchaseOrder.PoStatus;
+import com.flyck.inventory.entity.PurchaseOrder.TriggerReason;
 import com.flyck.inventory.entity.StoreInventory;
 import com.flyck.inventory.entity.StoreInventory.RestockStatus;
 import com.flyck.inventory.repository.InventoryBatchRepository;
 import com.flyck.inventory.repository.InventoryLedgerRepository;
 import com.flyck.inventory.repository.InventoryReservationRepository;
-import com.flyck.inventory.repository.PurchaseOrderRepository;
 import com.flyck.inventory.repository.StoreInventoryRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -41,7 +38,7 @@ public class InventoryService {
     private final InventoryReservationRepository reservationRepo;
     private final InventoryBatchRepository batchRepo;
     private final InventoryLedgerRepository ledgerRepo;
-    private final PurchaseOrderRepository poRepo;
+    private final ReplenishmentService replenishmentService;
     private final StringRedisTemplate redisTemplate;
 
     private static final int HOLD_MINUTES = 5;
@@ -113,11 +110,6 @@ public class InventoryService {
         item.setAvailableStock(item.getAvailableStock() - quantity);
         item.setDamagedStock(item.getDamagedStock() + quantity);
 
-        if (item.getAvailableStock() <= item.getReorderLevel()
-                && item.getRestockStatus() == RestockStatus.IDLE) {
-            triggerAutoPurchaseOrder(item);
-        }
-
         StoreInventory saved = inventoryRepo.save(item);
         redisTemplate.opsForValue().set(
                 redisStockKey(storeId, sku),
@@ -126,6 +118,10 @@ public class InventoryService {
 
         recordLedger(storeId, sku, MovementType.DAMAGED_REPORTED,
                 -quantity, saved.getAvailableStock(), "DAMAGED", remarks != null ? remarks : "Damaged stock logged");
+
+        if (saved.getAvailableStock() <= saved.getReorderLevel()) {
+            replenishmentService.evaluateAndTriggerReorder(storeId, sku, TriggerReason.DAMAGE_WRITEOFF);
+        }
 
         return saved;
     }
@@ -274,17 +270,17 @@ public class InventoryService {
                 });
             }
 
-            if (item.getAvailableStock() <= item.getReorderLevel()
-                    && item.getRestockStatus() == RestockStatus.IDLE) {
-                triggerAutoPurchaseOrder(item);
-            }
-
             inventoryRepo.save(item);
             reservationRepo.save(reservation);
             redisTemplate.delete(redisHoldKey(orderReference, reservation.getSku()));
 
             recordLedger(reservation.getStoreId(), reservation.getSku(), MovementType.ORDER_CONFIRMED,
                     0, item.getAvailableStock(), orderReference, "Payment confirmed; reserved units sold");
+
+            if (item.getAvailableStock() <= item.getReorderLevel()) {
+                replenishmentService.evaluateAndTriggerReorder(
+                        reservation.getStoreId(), reservation.getSku(), TriggerReason.SALE);
+            }
         }
 
         return reservations;
@@ -435,6 +431,10 @@ public class InventoryService {
                         recordLedger(batch.getStoreId(), batch.getSku(), MovementType.DAMAGED_REPORTED,
                                 -deduct, item.getAvailableStock(), batch.getBatchCode(),
                                 "Expired batch quarantined (expiry=" + batch.getExpiryDate() + ")");
+                        if (item.getAvailableStock() <= item.getReorderLevel()) {
+                            replenishmentService.evaluateAndTriggerReorder(
+                                    item.getStoreId(), item.getSku(), TriggerReason.EXPIRY_QUARANTINE);
+                        }
                     });
             quarantinedBatches++;
             quarantinedUnits += qty;
@@ -456,21 +456,6 @@ public class InventoryService {
                         String.valueOf(item.getAvailableStock())
                 )
         );
-    }
-
-    private void triggerAutoPurchaseOrder(StoreInventory item) {
-        String poNum = "PO-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-        PurchaseOrder po = PurchaseOrder.builder()
-                .poNumber(poNum)
-                .storeId(item.getStoreId())
-                .sku(item.getSku())
-                .orderedQuantity(item.getReorderQuantity())
-                .status(PoStatus.CREATED)
-                .build();
-        poRepo.save(po);
-        item.setRestockStatus(RestockStatus.PO_GENERATED);
-        log.warn("AUTO-RESTOCK TRIGGERED: {} for Store {} SKU {} (Remaining: {})",
-                poNum, item.getStoreId(), item.getSku(), item.getAvailableStock());
     }
 
     private void recordLedger(Long storeId, String sku, MovementType type,

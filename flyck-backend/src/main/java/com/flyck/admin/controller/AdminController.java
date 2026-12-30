@@ -1,5 +1,6 @@
 package com.flyck.admin.controller;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -12,13 +13,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.flyck.auth.repository.RiderProfileRepository;
-import com.flyck.inventory.dto.AddStockRequest;
+import com.flyck.inventory.dto.ReplenishmentDtos.ReceiveGrnRequest;
 import com.flyck.inventory.entity.PurchaseOrder;
-import com.flyck.inventory.entity.PurchaseOrder.PoStatus;
 import com.flyck.inventory.entity.StoreInventory;
 import com.flyck.inventory.repository.PurchaseOrderRepository;
 import com.flyck.inventory.repository.StoreInventoryRepository;
 import com.flyck.inventory.service.InventoryService;
+import com.flyck.inventory.service.ReplenishmentService;
 import com.flyck.order.entity.Order.OrderStatus;
 import com.flyck.order.entity.Order.PaymentStatus;
 import com.flyck.order.repository.OrderRepository;
@@ -40,6 +41,7 @@ public class AdminController {
     private final StoreInventoryRepository inventoryRepo;
     private final PurchaseOrderRepository poRepo;
     private final InventoryService inventoryService;
+    private final ReplenishmentService replenishmentService;
 
     @GetMapping("/dashboard")
     public Map<String, Object> getDashboardMetrics() {
@@ -58,7 +60,7 @@ public class AdminController {
                 "activeDarkStores", storeRepo.findByActiveTrue().size(),
                 "availableRiders", riderRepo.findByOnlineTrueAndBusyFalse().size(),
                 "lowStockSkus", inventoryRepo.countLowStockItems(),
-                "openPurchaseOrders", poRepo.countByStatusNot(PoStatus.RECEIVED)
+                "openPurchaseOrders", poRepo.countByStatusIn(PurchaseOrder.OPEN_STATUSES)
         );
     }
 
@@ -67,25 +69,15 @@ public class AdminController {
     public PurchaseOrder receivePurchaseOrder(@PathVariable String poNumber) {
         PurchaseOrder po = poRepo.findByPoNumber(poNumber)
                 .orElseThrow(() -> new IllegalArgumentException("Purchase Order not found: " + poNumber));
-
-        if (po.getStatus() == PoStatus.RECEIVED) {
-            throw new IllegalStateException("Purchase Order already received: " + poNumber);
-        }
-
-        StoreInventory inv = inventoryRepo.findByStoreIdAndSku(po.getStoreId(), po.getSku())
-                .orElseThrow(() -> new IllegalStateException("Inventory item missing for PO"));
-
-        inventoryService.addOrRestockItem(new AddStockRequest(
-                po.getStoreId(),
-                po.getSku(),
-                inv.getProductName(),
-                po.getOrderedQuantity(),
-                inv.getReorderLevel(),
-                inv.getReorderQuantity()
+        int remaining = Math.max(1, po.remainingQty());
+        replenishmentService.receiveGrn(poNumber, new ReceiveGrnRequest(
+                remaining,
+                LocalDate.now().plusDays(14),
+                po.getUnitCost(),
+                null,
+                null
         ));
-
-        po.setStatus(PoStatus.RECEIVED);
-        return poRepo.save(po);
+        return poRepo.findByPoNumber(poNumber).orElse(po);
     }
 
     @PostMapping("/inventory/damaged")

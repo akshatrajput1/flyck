@@ -61,6 +61,9 @@ export interface CatalogProductCard {
   imageSource?: string | null;
   imageLicense?: string | null;
   imageAttribution?: string | null;
+  restockStatus?: string | null;
+  expectedRestockEta?: string | null;
+  notifySubscribed?: boolean;
   variants: VariantOption[];
   batches: BatchOption[];
 }

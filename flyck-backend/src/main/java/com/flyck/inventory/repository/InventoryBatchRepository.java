@@ -35,4 +35,16 @@ public interface InventoryBatchRepository extends JpaRepository<InventoryBatch, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT b FROM InventoryBatch b WHERE b.id = :id")
     Optional<InventoryBatch> lockById(@Param("id") Long id);
+
+    @Query("""
+            SELECT COALESCE(SUM(b.availableQuantity), 0)
+            FROM InventoryBatch b
+            WHERE b.storeId = :storeId
+              AND b.sku = :sku
+              AND b.expiryDate >= :today
+            """)
+    int sumNonExpiredAvailableQty(
+            @Param("storeId") Long storeId,
+            @Param("sku") String sku,
+            @Param("today") LocalDate today);
 }

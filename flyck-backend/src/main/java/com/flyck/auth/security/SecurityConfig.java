@@ -112,6 +112,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/rider/**").hasAnyRole("RIDER", "ADMIN")
                         .requestMatchers("/api/v1/addresses/**").hasRole("CUSTOMER")
                         .requestMatchers("/api/v1/wishlist/**").hasRole("CUSTOMER")
+                        .requestMatchers("/api/v1/restock-subscriptions/**").hasRole("CUSTOMER")
                         .requestMatchers("/api/v1/cart/**").hasRole("CUSTOMER")
                         .requestMatchers("/api/v1/shared-cart/**").hasAnyRole("CUSTOMER", "ADMIN")
                         .requestMatchers("/api/v1/ai/**").hasAnyRole("CUSTOMER", "ADMIN")

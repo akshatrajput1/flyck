@@ -1,8 +1,16 @@
 import { useRef, useState } from "react";
-import { Minus, Plus, ChevronDown } from "lucide-react";
+import { Minus, Plus, ChevronDown, Bell, BellOff } from "lucide-react";
 import type { CatalogProductCard, VariantOption } from "../../types/catalog";
+import { subscribeRestock, unsubscribeRestock } from "../../api/replenishment";
 import AnimatedNumber from "../ui/AnimatedNumber";
 import ProductMedia from "./ProductMedia";
+
+function formatRestockEta(iso?: string | null): string | null {
+  if (!iso) return null;
+  const diffMin = Math.max(1, Math.round((new Date(iso).getTime() - Date.now()) / 60000));
+  if (Number.isNaN(diffMin)) return null;
+  return diffMin < 60 ? `~${diffMin} min` : `~${Math.round(diffMin / 60)} hr`;
+}
 
 interface ProductCardProps {
   product: CatalogProductCard;
@@ -54,6 +62,10 @@ export default function ProductCard({
   const [selectedVariantSku, setSelectedVariantSku] = useState<string>(
     product.sku,
   );
+  const [notifySubscribed, setNotifySubscribed] = useState<boolean>(
+    Boolean(product.notifySubscribed),
+  );
+  const [notifyBusy, setNotifyBusy] = useState(false);
 
   const activeVariant: VariantOption | null =
     product.variants?.find((v) => v.sku === selectedVariantSku) ?? null;
@@ -72,6 +84,26 @@ export default function ProductCard({
   const activeStock = activeVariant?.availableStock ?? product.availableStock;
   const inStock = activeStock > 0;
   const qty = getCartQty(activeSku);
+  const isRestocking = !inStock && Boolean(product.restockStatus);
+  const restockEtaLabel = formatRestockEta(product.expectedRestockEta);
+
+  const handleToggleNotify = async () => {
+    if (notifyBusy) return;
+    setNotifyBusy(true);
+    try {
+      if (notifySubscribed) {
+        await unsubscribeRestock(product.storeId, activeSku);
+        setNotifySubscribed(false);
+      } else {
+        await subscribeRestock(product.storeId, activeSku);
+        setNotifySubscribed(true);
+      }
+    } catch {
+      // unauthenticated or network error — fail silently on card toggle
+    } finally {
+      setNotifyBusy(false);
+    }
+  };
 
   const quietBadge = product.sponsored
     ? product.sponsorTag || "Sponsored"
@@ -135,8 +167,12 @@ export default function ProductCard({
           />
 
           {!inStock && (
-            <div className="absolute inset-x-0 bottom-0 z-10 bg-[var(--surface-0)]/80 py-1 text-center text-[10px] font-semibold text-[var(--ink-secondary)]">
-              Out of stock
+            <div className="absolute inset-x-0 bottom-0 z-10 bg-[var(--surface-0)]/85 py-1 px-1.5 text-center text-[10px] font-semibold text-[var(--ink-secondary)] truncate tabular-nums">
+              {isRestocking
+                ? restockEtaLabel
+                  ? `Restocking • ${restockEtaLabel}`
+                  : "Restocking soon"
+                : "Out of stock"}
             </div>
           )}
         </div>
@@ -203,9 +239,20 @@ export default function ProductCard({
         </div>
 
         {!inStock ? (
-          <span className="text-[11px] font-medium text-[var(--ink-muted)] px-2 py-1">
-            Sold out
-          </span>
+          <button
+            type="button"
+            disabled={notifyBusy}
+            onClick={() => void handleToggleNotify()}
+            aria-label={notifySubscribed ? "Cancel restock alert" : "Notify me when back in stock"}
+            className={`btn-tactile h-9 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+              notifySubscribed
+                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                : "border border-[var(--border-strong)] bg-[var(--surface-2)] text-[var(--ink-primary)]"
+            }`}
+          >
+            {notifySubscribed ? <BellOff className="w-3 h-3" /> : <Bell className="w-3 h-3" />}
+            {notifySubscribed ? "Alert on" : "Notify me"}
+          </button>
         ) : qty === 0 ? (
           <button
             type="button"

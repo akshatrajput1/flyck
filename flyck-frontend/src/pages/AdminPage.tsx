@@ -4,10 +4,12 @@ import { apiFetch, getErrorMessage } from "../api/client";
 import { useToast } from "../components/Toast";
 import AnimatedNumber from "../components/ui/AnimatedNumber";
 import HoldToConfirmButton from "../components/ui/HoldToConfirmButton";
+import ReplenishmentPanel from "../components/admin/ReplenishmentPanel";
 import type { AdminDashboardMetrics, Coupon, DarkStore, SupportTicket } from "../types/flyck";
 
 export default function AdminPage() {
   const { showToast } = useToast();
+  const [activeTab, setActiveTab] = useState<"overview" | "replenishment">("overview");
   const [metrics, setMetrics] = useState<AdminDashboardMetrics | null>(null);
   const [stores, setStores] = useState<DarkStore[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
@@ -136,14 +138,49 @@ export default function AdminPage() {
 
   return (
     <main className="max-w-[1440px] mx-auto px-3 sm:px-6 py-6 space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--flyck-accent-text)]">
-          Operations & Support
-        </p>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--flyck-text)]">
-          Admin Control Center
-        </h1>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--flyck-accent-text)]">
+            Operations & Support
+          </p>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--flyck-text)]">
+            Admin Control Center
+          </h1>
+        </div>
+        <div role="tablist" aria-label="Admin sections" className="inline-flex p-1 rounded-full bg-[var(--surface-2)] border apple-hairline gap-1">
+          <button
+            role="tab"
+            type="button"
+            aria-selected={activeTab === "overview"}
+            onClick={() => setActiveTab("overview")}
+            className={`btn-tactile h-8 px-4 rounded-full text-xs font-semibold cursor-pointer ${
+              activeTab === "overview"
+                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            }`}
+          >
+            Overview &amp; Ops
+          </button>
+          <button
+            role="tab"
+            type="button"
+            aria-selected={activeTab === "replenishment"}
+            onClick={() => setActiveTab("replenishment")}
+            className={`btn-tactile h-8 px-4 rounded-full text-xs font-semibold cursor-pointer ${
+              activeTab === "replenishment"
+                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            }`}
+          >
+            Replenishment &amp; POs
+          </button>
+        </div>
       </div>
+
+      {activeTab === "replenishment" ? (
+        <ReplenishmentPanel />
+      ) : (
+        <>
 
       {error && (
         <div role="alert" className="p-3.5 rounded-[14px] bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)] text-xs font-medium">
@@ -410,6 +447,8 @@ export default function AdminPage() {
           <p className="text-xs font-medium text-[var(--flyck-accent-text)]">{importSummary}</p>
         )}
       </section>
+        </>
+      )}
     </main>
   );
 }

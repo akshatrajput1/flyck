@@ -3,6 +3,7 @@ package com.flyck.catalog.service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -27,7 +28,11 @@ import com.flyck.catalog.dto.CatalogDtos.SuggestCategoryDto;
 import com.flyck.catalog.dto.CatalogDtos.SuggestSkuDto;
 import com.flyck.catalog.dto.CatalogDtos.VariantOptionDto;
 import com.flyck.inventory.entity.InventoryBatch;
+import com.flyck.inventory.entity.PurchaseOrder;
+import com.flyck.inventory.entity.RestockSubscription;
 import com.flyck.inventory.repository.InventoryBatchRepository;
+import com.flyck.inventory.repository.PurchaseOrderRepository;
+import com.flyck.inventory.repository.RestockSubscriptionRepository;
 import com.flyck.store.dto.StoreCatalogItemDto.BatchOptionDto;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
@@ -43,6 +48,8 @@ public class CatalogQueryService {
 
     private final JdbcTemplate jdbcTemplate;
     private final InventoryBatchRepository batchRepo;
+    private final PurchaseOrderRepository poRepo;
+    private final RestockSubscriptionRepository restockSubRepo;
     private final CatalogDatabaseInitializer dbInit;
     private final StringRedisTemplate redisTemplate;
     private final Gson gson = new Gson();
@@ -531,44 +538,89 @@ public class CatalogQueryService {
             );
         }
 
-        return rawRows.stream().map(r -> new CatalogProductCardDto(
-                r.id(),
-                storeId,
-                r.sku(),
-                r.slug(),
-                r.name(),
-                r.brand(),
-                r.category(),
-                r.categorySlug(),
-                r.subCategory(),
-                r.subCategorySlug(),
-                r.variantGroupId(),
-                r.unit(),
-                r.packSizeDisplay() != null && !r.packSizeDisplay().isBlank() ? r.packSizeDisplay() : r.unit(),
-                r.unitValue(),
-                r.unitLabel(),
-                r.unitPriceLabel(),
-                r.shortHighlight(),
-                r.mrp(),
-                r.sellingPrice(),
-                calcDiscount(r.mrp(), r.sellingPrice()),
-                r.dietaryType(),
-                r.proteinG(),
-                r.calories(),
-                r.allergens(),
-                r.sponsored(),
-                r.sponsorTag(),
-                r.bestseller(),
-                r.availableStock(),
-                r.availableStock() > 0,
-                r.imageKey(),
-                r.imageUrl(),
-                r.imageSource(),
-                r.imageLicense(),
-                r.imageAttribution(),
-                r.variantGroupId() != null ? variantsByGroup.getOrDefault(r.variantGroupId(), List.of()) : List.of(),
-                batchesBySku.getOrDefault(r.sku(), List.of())
-        )).toList();
+        Map<String, PurchaseOrder> openPoBySku = new HashMap<>();
+        try {
+            for (PurchaseOrder po : poRepo.findByStoreIdAndSkuInAndStatusIn(storeId, skus, PurchaseOrder.OPEN_STATUSES)) {
+                openPoBySku.putIfAbsent(po.getSku(), po);
+            }
+        } catch (Exception ignored) {
+            // enrichment optional
+        }
+
+        Set<String> subscribedSkus = new java.util.HashSet<>();
+        Long currentUserId = resolveAuthenticatedUserId();
+        if (currentUserId != null) {
+            try {
+                for (RestockSubscription sub : restockSubRepo
+                        .findByUserIdAndStoreIdAndSkuInAndNotifiedFalse(currentUserId, storeId, skus)) {
+                    subscribedSkus.add(sub.getSku());
+                }
+            } catch (Exception ignored) {
+                // enrichment optional
+            }
+        }
+
+        return rawRows.stream().map(r -> {
+            PurchaseOrder openPo = openPoBySku.get(r.sku());
+            String restockStatus = openPo != null ? openPo.getStatus().name() : null;
+            LocalDateTime expectedEta = openPo != null ? openPo.getExpectedEta() : null;
+            return new CatalogProductCardDto(
+                    r.id(),
+                    storeId,
+                    r.sku(),
+                    r.slug(),
+                    r.name(),
+                    r.brand(),
+                    r.category(),
+                    r.categorySlug(),
+                    r.subCategory(),
+                    r.subCategorySlug(),
+                    r.variantGroupId(),
+                    r.unit(),
+                    r.packSizeDisplay() != null && !r.packSizeDisplay().isBlank() ? r.packSizeDisplay() : r.unit(),
+                    r.unitValue(),
+                    r.unitLabel(),
+                    r.unitPriceLabel(),
+                    r.shortHighlight(),
+                    r.mrp(),
+                    r.sellingPrice(),
+                    calcDiscount(r.mrp(), r.sellingPrice()),
+                    r.dietaryType(),
+                    r.proteinG(),
+                    r.calories(),
+                    r.allergens(),
+                    r.sponsored(),
+                    r.sponsorTag(),
+                    r.bestseller(),
+                    r.availableStock(),
+                    r.availableStock() > 0,
+                    r.imageKey(),
+                    r.imageUrl(),
+                    r.imageSource(),
+                    r.imageLicense(),
+                    r.imageAttribution(),
+                    restockStatus,
+                    expectedEta,
+                    subscribedSkus.contains(r.sku()),
+                    r.variantGroupId() != null ? variantsByGroup.getOrDefault(r.variantGroupId(), List.of()) : List.of(),
+                    batchesBySku.getOrDefault(r.sku(), List.of())
+            );
+        }).toList();
+    }
+
+    private Long resolveAuthenticatedUserId() {
+        try {
+            var attrs = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+            if (attrs instanceof org.springframework.web.context.request.ServletRequestAttributes sra) {
+                Object uid = sra.getRequest().getAttribute("userId");
+                if (uid instanceof Number n) {
+                    return n.longValue();
+                }
+            }
+        } catch (Exception ignored) {
+            // no request context
+        }
+        return null;
     }
 
     private RawProductRow mapRawRow(java.sql.ResultSet rs) throws java.sql.SQLException {

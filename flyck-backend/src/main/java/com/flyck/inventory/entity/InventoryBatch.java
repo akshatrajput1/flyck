@@ -56,6 +56,9 @@ public class InventoryBatch {
     @Builder.Default
     private Integer reservedQuantity = 0;
 
+    @Column(name = "unit_cost", precision = 10, scale = 2)
+    private java.math.BigDecimal unitCost;
+
     private LocalDateTime createdAt;
 
     @PrePersist

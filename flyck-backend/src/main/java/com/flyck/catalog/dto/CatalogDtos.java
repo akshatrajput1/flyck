@@ -1,6 +1,7 @@
 package com.flyck.catalog.dto;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import com.flyck.store.dto.StoreCatalogItemDto.BatchOptionDto;
@@ -70,6 +71,9 @@ public final class CatalogDtos {
             String imageSource,
             String imageLicense,
             String imageAttribution,
+            String restockStatus,
+            LocalDateTime expectedRestockEta,
+            boolean notifySubscribed,
             List<VariantOptionDto> variants,
             List<BatchOptionDto> batches
             ) {}
