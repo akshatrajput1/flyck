@@ -5,6 +5,7 @@ import { ThemeProvider } from "./context/ThemeContext";
 import { ToastProvider } from "./components/Toast";
 import Navbar from "./components/Navbar";
 import CockpitModal from "./components/CockpitModal";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 const AuthPage = lazy(() => import("./pages/AuthPage"));
 const CustomerPage = lazy(() => import("./pages/CustomerPage"));
@@ -69,18 +70,20 @@ export default function App() {
   }, []);
 
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <ToastProvider>
-          <div className="min-h-[100dvh] bg-[var(--flyck-bg)] text-[var(--flyck-text)]">
-            <RoleRouter onOpenCockpit={() => setCockpitOpen(true)} />
-            <CockpitModal
-              open={cockpitOpen}
-              onClose={() => setCockpitOpen(false)}
-            />
-          </div>
-        </ToastProvider>
-      </AuthProvider>
-    </ThemeProvider>
+    <ErrorBoundary>
+      <ThemeProvider>
+        <AuthProvider>
+          <ToastProvider>
+            <div className="min-h-[100dvh] bg-[var(--flyck-bg)] text-[var(--flyck-text)]">
+              <RoleRouter onOpenCockpit={() => setCockpitOpen(true)} />
+              <CockpitModal
+                open={cockpitOpen}
+                onClose={() => setCockpitOpen(false)}
+              />
+            </div>
+          </ToastProvider>
+        </AuthProvider>
+      </ThemeProvider>
+    </ErrorBoundary>
   );
 }

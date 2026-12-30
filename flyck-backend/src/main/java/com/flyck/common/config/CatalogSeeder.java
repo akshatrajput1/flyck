@@ -329,7 +329,7 @@ public class CatalogSeeder implements CommandLineRunner {
                 new DeptSpec("Vegetables & Fruits", "vegetables-and-fruits",
                         new String[]{"Fresh Daily", "Exotic Produce", "Herbs & Seasonings", "Cuts & Sprouts", "Organic Greens"},
                         new String[]{"Flyck Fresh", "Organik Farm", "Sahyadri Farms", "Nature's Basket"},
-                        new String[]{"Hybrid Red Tomatoes", "Nashik Red Onions", "Baby Potatoes", "Avocado Hass", "Fresh Coriander", "Green Peas", "Sweet Corn", "Baby Spinach", "Broccoli Florets", "Alphonso Mangoes"},
+                        new String[]{"Hybrid Red Tomatoes", "Nashik Red Onions", "Baby Potatoes", "Avocado Hass", "Coriander Bunch", "Green Peas", "Sweet Corn", "Baby Spinach", "Broccoli Florets", "Alphonso Mangoes"},
                         DietaryType.VEGAN, 42, 0, 2.5, 9.0, 0.3, 48, "", "WEIGHT"),
                 new DeptSpec("Dairy, Bread & Eggs", "dairy-bread-and-eggs",
                         new String[]{"Milk", "Curd & Yogurt", "Paneer & Tofu", "Butter & Cheese", "Breads & Eggs"},

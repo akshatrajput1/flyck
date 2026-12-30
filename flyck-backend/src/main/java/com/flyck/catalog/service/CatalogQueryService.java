@@ -461,7 +461,8 @@ public class CatalogQueryService {
                 .collect(Collectors.toSet());
 
         Map<String, List<BatchOptionDto>> batchesBySku = batchRepo
-                .findByStoreIdAndSkuInAndAvailableQuantityGreaterThanOrderByExpiryDateAsc(storeId, skus, 0)
+                .findByStoreIdAndSkuInAndAvailableQuantityGreaterThanAndExpiryDateGreaterThanEqualOrderByExpiryDateAsc(
+                        storeId, skus, 0, java.time.LocalDate.now())
                 .stream()
                 .collect(Collectors.groupingBy(
                         InventoryBatch::getSku,

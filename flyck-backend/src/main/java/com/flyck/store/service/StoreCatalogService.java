@@ -136,8 +136,8 @@ public class StoreCatalogService {
         List<Product> products = productRepo.findBySkuIn(inventoryMap.keySet());
         Map<String, Integer> liveStockBySku = resolveLiveStockBatch(storeId, products, inventoryMap);
         Map<String, List<BatchOptionDto>> batchesBySku = batchRepo
-                .findByStoreIdAndSkuInAndAvailableQuantityGreaterThanOrderByExpiryDateAsc(
-                        storeId, inventoryMap.keySet(), 0)
+                .findByStoreIdAndSkuInAndAvailableQuantityGreaterThanAndExpiryDateGreaterThanEqualOrderByExpiryDateAsc(
+                        storeId, inventoryMap.keySet(), 0, java.time.LocalDate.now())
                 .stream()
                 .collect(Collectors.groupingBy(
                         InventoryBatch::getSku,

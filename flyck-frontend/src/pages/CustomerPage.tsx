@@ -140,7 +140,7 @@ export default function CustomerPage({
   const [appliedCouponCode, setAppliedCouponCode] = useState("");
   const [riderTip, setRiderTip] = useState(0);
   const [deliveryInstructions, setDeliveryInstructions] = useState("");
-  const [address, setAddress] = useState("Sector 6, Bhilai");
+  const [address, setAddress] = useState("Set delivery location");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("ONLINE");
 
   const [orders, setOrders] = useState<Order[]>([]);
@@ -316,6 +316,14 @@ export default function CustomerPage({
         ]);
       setError("");
       setStoreInfo(nearest);
+      setAddress((prev) => {
+        if (prev && prev !== "Set delivery location") return prev;
+        const defaultAddr = savedAddrs.find((a) => a.isDefault) ?? savedAddrs[0];
+        if (defaultAddr) {
+          return `${defaultAddr.flatOrHouse}, ${defaultAddr.streetArea}`;
+        }
+        return nearest.store.area || nearest.store.name || "Set delivery location";
+      });
       setCart(cartData);
       setOrders(orderData);
       setAddresses(savedAddrs);

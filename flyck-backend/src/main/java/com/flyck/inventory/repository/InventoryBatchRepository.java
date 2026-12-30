@@ -1,5 +1,6 @@
 package com.flyck.inventory.repository;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -17,8 +18,17 @@ public interface InventoryBatchRepository extends JpaRepository<InventoryBatch, 
 
     List<InventoryBatch> findByStoreIdAndSkuOrderByExpiryDateAsc(Long storeId, String sku);
 
+    List<InventoryBatch> findByStoreIdAndSkuAndExpiryDateGreaterThanEqualOrderByExpiryDateAsc(
+            Long storeId, String sku, LocalDate minExpiryDate);
+
     List<InventoryBatch> findByStoreIdAndSkuInAndAvailableQuantityGreaterThanOrderByExpiryDateAsc(
             Long storeId, Collection<String> skus, int minQty);
+
+    List<InventoryBatch> findByStoreIdAndSkuInAndAvailableQuantityGreaterThanAndExpiryDateGreaterThanEqualOrderByExpiryDateAsc(
+            Long storeId, Collection<String> skus, int minQty, LocalDate minExpiryDate);
+
+    List<InventoryBatch> findByExpiryDateBeforeAndAvailableQuantityGreaterThan(
+            LocalDate beforeDate, int minQty);
 
     Optional<InventoryBatch> findByStoreIdAndSkuAndBatchCode(Long storeId, String sku, String batchCode);
 

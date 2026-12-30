@@ -47,6 +47,9 @@ class FlyckBackendApplicationTests {
     @Autowired
     private StoreInventoryRepository inventoryRepo;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     @Test
     void contextLoads() {
     }
@@ -55,39 +58,46 @@ class FlyckBackendApplicationTests {
     void pessimisticWriteLockPreventsOversellingUnderConcurrentReservations() throws Exception {
         Long testStoreId = 9901L;
         String testSku = "LOCK-TEST-" + UUID.randomUUID().toString().substring(0, 6);
-        inventoryService.addOrRestockItem(new AddStockRequest(testStoreId, testSku, "Concurrency Milk", 2, 1, 5));
+        try {
+            inventoryService.addOrRestockItem(new AddStockRequest(testStoreId, testSku, "Concurrency Milk", 2, 1, 5));
 
-        int threads = 6;
-        CountDownLatch startGate = new CountDownLatch(1);
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
-        List<Future<Boolean>> futures = new ArrayList<>();
+            int threads = 6;
+            CountDownLatch startGate = new CountDownLatch(1);
+            ExecutorService pool = Executors.newFixedThreadPool(threads);
+            List<Future<Boolean>> futures = new ArrayList<>();
 
-        for (int i = 0; i < threads; i++) {
-            final String orderRef = "ORD-LOCK-" + i + "-" + UUID.randomUUID().toString().substring(0, 4);
-            Callable<Boolean> task = () -> {
-                startGate.await();
-                try {
-                    inventoryService.reserveStock(new ReserveRequest(orderRef, testStoreId, testSku, 1));
-                    return true;
-                } catch (RuntimeException ex) {
-                    return false;
-                }
-            };
-            futures.add(pool.submit(task));
-        }
-
-        startGate.countDown();
-        int successes = 0;
-        for (Future<Boolean> f : futures) {
-            if (Boolean.TRUE.equals(f.get())) {
-                successes++;
+            for (int i = 0; i < threads; i++) {
+                final String orderRef = "ORD-LOCK-" + i + "-" + UUID.randomUUID().toString().substring(0, 4);
+                Callable<Boolean> task = () -> {
+                    startGate.await();
+                    try {
+                        inventoryService.reserveStock(new ReserveRequest(orderRef, testStoreId, testSku, 1));
+                        return true;
+                    } catch (RuntimeException ex) {
+                        return false;
+                    }
+                };
+                futures.add(pool.submit(task));
             }
-        }
-        pool.shutdown();
 
-        StoreInventory after = inventoryRepo.findByStoreIdAndSku(testStoreId, testSku).orElseThrow();
-        assertThat(successes).isEqualTo(2);
-        assertThat(after.getAvailableStock()).isEqualTo(0);
-        assertThat(after.getReservedStock()).isEqualTo(2);
+            startGate.countDown();
+            int successes = 0;
+            for (Future<Boolean> f : futures) {
+                if (Boolean.TRUE.equals(f.get())) {
+                    successes++;
+                }
+            }
+            pool.shutdown();
+
+            StoreInventory after = inventoryRepo.findByStoreIdAndSku(testStoreId, testSku).orElseThrow();
+            assertThat(successes).isEqualTo(2);
+            assertThat(after.getAvailableStock()).isEqualTo(0);
+            assertThat(after.getReservedStock()).isEqualTo(2);
+        } finally {
+            jdbcTemplate.update("DELETE FROM inventory_reservations WHERE store_id = ? AND sku = ?", testStoreId, testSku);
+            jdbcTemplate.update("DELETE FROM inventory_ledger WHERE store_id = ? AND sku = ?", testStoreId, testSku);
+            jdbcTemplate.update("DELETE FROM inventory_batches WHERE store_id = ? AND sku = ?", testStoreId, testSku);
+            jdbcTemplate.update("DELETE FROM store_inventory WHERE store_id = ? AND sku = ?", testStoreId, testSku);
+        }
     }
 }

@@ -157,6 +157,9 @@ public class InventoryService {
             InventoryBatch batch = batchRepo.lockById(resolvedBatchId)
                     .filter(b -> b.getStoreId().equals(req.storeId()) && b.getSku().equals(req.sku()))
                     .orElseThrow(() -> new IllegalArgumentException("Batch not found for SKU " + req.sku()));
+            if (batch.getExpiryDate() != null && batch.getExpiryDate().isBefore(LocalDate.now())) {
+                throw new IllegalStateException("Selected batch " + batch.getBatchCode() + " has expired and cannot be sold");
+            }
             if (batch.getAvailableQuantity() < req.quantity()) {
                 throw new IllegalStateException("Insufficient stock in batch " + batch.getBatchCode());
             }
@@ -392,6 +395,52 @@ public class InventoryService {
             reservationRepo.save(res);
             redisTemplate.delete(redisHoldKey(res.getOrderReference(), res.getSku()));
             log.info("Released expired reservation {} for SKU {}", res.getOrderReference(), res.getSku());
+        }
+    }
+
+    /**
+     * Idempotent expiry quarantine sweep: zeroes availableQuantity on expired batches
+     * so expired stock can never be displayed or allocated. Never touches active batches.
+     */
+    @Scheduled(fixedDelay = 300000)
+    @Transactional
+    public void quarantineExpiredBatches() {
+        List<InventoryBatch> expired = batchRepo
+                .findByExpiryDateBeforeAndAvailableQuantityGreaterThan(LocalDate.now(), 0);
+        if (expired.isEmpty()) {
+            return;
+        }
+        int quarantinedBatches = 0;
+        int quarantinedUnits = 0;
+        for (InventoryBatch batch : expired) {
+            int qty = batch.getAvailableQuantity();
+            if (qty <= 0) {
+                continue;
+            }
+            batch.setAvailableQuantity(0);
+            batchRepo.save(batch);
+
+            inventoryRepo.findByStoreIdAndSkuWithLock(batch.getStoreId(), batch.getSku())
+                    .ifPresent(item -> {
+                        int deduct = Math.min(item.getAvailableStock(), qty);
+                        if (deduct > 0) {
+                            item.setAvailableStock(item.getAvailableStock() - deduct);
+                            item.setDamagedStock(item.getDamagedStock() + deduct);
+                            inventoryRepo.save(item);
+                            redisTemplate.opsForValue().set(
+                                    redisStockKey(item.getStoreId(), item.getSku()),
+                                    String.valueOf(item.getAvailableStock())
+                            );
+                        }
+                        recordLedger(batch.getStoreId(), batch.getSku(), MovementType.DAMAGED_REPORTED,
+                                -deduct, item.getAvailableStock(), batch.getBatchCode(),
+                                "Expired batch quarantined (expiry=" + batch.getExpiryDate() + ")");
+                    });
+            quarantinedBatches++;
+            quarantinedUnits += qty;
+        }
+        if (quarantinedBatches > 0) {
+            log.warn("Quarantined {} expired inventory batches ({} units).", quarantinedBatches, quarantinedUnits);
         }
     }
 

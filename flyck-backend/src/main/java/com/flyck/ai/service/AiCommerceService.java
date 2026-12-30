@@ -49,7 +49,26 @@ public class AiCommerceService {
     }
 
     public GoalToCartResponse optimizeGoalToCart(Long storeId, String goalPrompt) {
-        GoalPlan plan = llmClient.extractGoalPlan(goalPrompt);
+        return optimizeGoalToCart(storeId, goalPrompt, null);
+    }
+
+    public GoalToCartResponse optimizeGoalToCart(Long storeId, String goalPrompt, BigDecimal explicitBudgetLimit) {
+        if (explicitBudgetLimit != null && explicitBudgetLimit.signum() <= 0) {
+            throw new IllegalArgumentException("budgetLimit must be greater than 0");
+        }
+        GoalPlan rawPlan = llmClient.extractGoalPlan(goalPrompt);
+        GoalPlan plan = explicitBudgetLimit != null
+                ? new GoalPlan(
+                        rawPlan.days(),
+                        rawPlan.dietaryPreference(),
+                        rawPlan.dailyProteinTargetGrams(),
+                        explicitBudgetLimit,
+                        rawPlan.excludedAllergens(),
+                        rawPlan.rawGoal())
+                : rawPlan;
+        if (plan.maxBudgetInr() != null && plan.maxBudgetInr().signum() <= 0) {
+            throw new IllegalArgumentException("Budget must be greater than 0");
+        }
         String excludeAllergen = plan.excludedAllergens() != null && !plan.excludedAllergens().isEmpty()
                 ? plan.excludedAllergens().get(0)
                 : null;

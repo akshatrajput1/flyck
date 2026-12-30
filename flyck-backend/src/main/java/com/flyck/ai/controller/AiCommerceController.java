@@ -41,7 +41,8 @@ public class AiCommerceController {
 
     public record GoalToCartRequest(
             @NotNull Long storeId,
-            @NotBlank @Size(max = 500) String prompt
+            @NotBlank @Size(max = 500) String prompt,
+            java.math.BigDecimal budgetLimit
             ) {}
 
     @PostMapping("/dish-to-cart")
@@ -52,7 +53,10 @@ public class AiCommerceController {
 
     @PostMapping("/goal-to-cart")
     public GoalToCartResponse goalToCart(@Valid @RequestBody GoalToCartRequest req) {
-        return aiCommerceService.optimizeGoalToCart(req.storeId(), req.prompt());
+        if (req.budgetLimit() != null && req.budgetLimit().signum() <= 0) {
+            throw new IllegalArgumentException("budgetLimit must be greater than 0");
+        }
+        return aiCommerceService.optimizeGoalToCart(req.storeId(), req.prompt(), req.budgetLimit());
     }
 
     @GetMapping("/search")
