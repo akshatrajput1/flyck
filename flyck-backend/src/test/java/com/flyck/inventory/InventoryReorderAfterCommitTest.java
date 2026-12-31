@@ -1,5 +1,7 @@
 package com.flyck.inventory;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -8,9 +10,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import com.flyck.inventory.entity.InventoryBatch;
 import com.flyck.inventory.entity.InventoryReservation;
 import com.flyck.inventory.entity.InventoryReservation.ReservationStatus;
 import com.flyck.inventory.entity.PurchaseOrder.TriggerReason;
@@ -42,11 +46,14 @@ class InventoryReorderAfterCommitTest {
                 .orderReference("ORD-LAST").storeId(1L).sku("SKU-LAST")
                 .quantity(5).status(ReservationStatus.HELD).build();
 
+        @SuppressWarnings("unchecked")
         Fixture() {
+            Mockito.when(redis.opsForValue()).thenReturn(Mockito.mock(ValueOperations.class));
             Mockito.when(reservationRepo.findByOrderReference("ORD-LAST")).thenReturn(List.of(reservation));
             Mockito.when(inventoryRepo.findByStoreIdAndSkuWithLock(1L, "SKU-LAST")).thenReturn(Optional.of(item));
             Mockito.when(inventoryRepo.save(Mockito.any(StoreInventory.class))).thenAnswer(inv -> inv.getArgument(0));
             Mockito.when(reservationRepo.save(Mockito.any(InventoryReservation.class))).thenAnswer(inv -> inv.getArgument(0));
+            Mockito.when(batchRepo.save(Mockito.any(InventoryBatch.class))).thenAnswer(inv -> inv.getArgument(0));
         }
     }
 
@@ -100,5 +107,55 @@ class InventoryReorderAfterCommitTest {
         TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
         Mockito.verify(fx.replenishmentService, Mockito.never())
                 .evaluateAndTriggerReorder(Mockito.any(), Mockito.anyString(), Mockito.any(TriggerReason.class));
+    }
+
+    @Test
+    void reportDamagedStockDefersReorderEvaluationUntilAfterCommit() {
+        Fixture fx = new Fixture();
+        fx.item.setAvailableStock(5);
+        fx.item.setReservedStock(0);
+        TransactionSynchronizationManager.initSynchronization();
+
+        fx.service.reportDamagedStock(1L, "SKU-LAST", 2, "Crushed carton");
+
+        assertThat(fx.item.getAvailableStock()).isEqualTo(3);
+        assertThat(fx.item.getDamagedStock()).isEqualTo(2);
+        // REQUIRES_NEW evaluation must not run while this transaction still holds the row lock.
+        Mockito.verify(fx.replenishmentService, Mockito.never())
+                .evaluateAndTriggerReorder(Mockito.any(), Mockito.anyString(), Mockito.any(TriggerReason.class));
+
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+
+        Mockito.verify(fx.replenishmentService, Mockito.times(1))
+                .evaluateAndTriggerReorder(1L, "SKU-LAST", TriggerReason.DAMAGE_WRITEOFF);
+    }
+
+    @Test
+    void quarantineExpiredBatchesDefersReorderEvaluationUntilAfterCommit() {
+        Fixture fx = new Fixture();
+        fx.item.setAvailableStock(4);
+        fx.item.setReservedStock(0);
+        InventoryBatch expired = InventoryBatch.builder()
+                .id(9L).storeId(1L).sku("SKU-LAST").batchCode("B-EXP")
+                .expiryDate(LocalDate.now().minusDays(1))
+                .availableQuantity(4).reservedQuantity(0)
+                .unitCost(BigDecimal.TEN)
+                .build();
+        Mockito.when(fx.batchRepo.findByExpiryDateBeforeAndAvailableQuantityGreaterThan(
+                Mockito.any(LocalDate.class), Mockito.eq(0))).thenReturn(List.of(expired));
+        TransactionSynchronizationManager.initSynchronization();
+
+        fx.service.quarantineExpiredBatches();
+
+        assertThat(expired.getAvailableQuantity()).isZero();
+        assertThat(fx.item.getAvailableStock()).isZero();
+        // REQUIRES_NEW evaluation must not run while this transaction still holds the row lock.
+        Mockito.verify(fx.replenishmentService, Mockito.never())
+                .evaluateAndTriggerReorder(Mockito.any(), Mockito.anyString(), Mockito.any(TriggerReason.class));
+
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+
+        Mockito.verify(fx.replenishmentService, Mockito.times(1))
+                .evaluateAndTriggerReorder(1L, "SKU-LAST", TriggerReason.EXPIRY_QUARANTINE);
     }
 }

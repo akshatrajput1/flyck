@@ -209,16 +209,23 @@ public class AuthRateLimiter {
     }
 
     private Decision memoryFixed(String redisKey, int limit, int windowSeconds) {
+        long now = System.currentTimeMillis();
+        long windowMs = windowSeconds * 1000L;
         if (windows.size() >= MAX_MEMORY_BUCKETS && !windows.containsKey(redisKey)) {
-            return new Decision(false, windowSeconds, limit + 1);
+            evictExpiredWindows(now);
+            if (windows.size() >= MAX_MEMORY_BUCKETS) {
+                // Bounded fallback memory: fail closed instead of growing past the cap.
+                return new Decision(false, Math.max(1, windowSeconds), limit + 1);
+            }
         }
         MemoryWindow window = windows.computeIfAbsent(redisKey, k -> new MemoryWindow());
-        long now = System.currentTimeMillis();
         synchronized (window) {
-            long windowMs = windowSeconds * 1000L;
-            if (window.windowStartMs == 0 || now - window.windowStartMs >= windowMs) {
+            if (window.windowStartMs == 0 || window.windowMs <= 0 || now - window.windowStartMs >= window.windowMs) {
                 window.windowStartMs = now;
+                window.windowMs = windowMs;
                 window.count = 0;
+            } else if (windowMs > window.windowMs) {
+                window.windowMs = windowMs;
             }
             window.count++;
             int elapsed = (int) ((now - window.windowStartMs) / 1000L);
@@ -230,13 +237,29 @@ public class AuthRateLimiter {
         }
     }
 
+    private void evictExpiredWindows(long now) {
+        for (Map.Entry<String, MemoryWindow> entry : windows.entrySet()) {
+            MemoryWindow window = entry.getValue();
+            synchronized (window) {
+                if (window.windowStartMs > 0 && now - window.windowStartMs >= window.windowMs) {
+                    windows.remove(entry.getKey(), window);
+                }
+            }
+        }
+    }
+
     private Decision memoryOtpState(String orderReference) {
         OtpMemory state = otpMemory.get(orderReference);
+        long now = System.currentTimeMillis();
         if (state == null) {
             return new Decision(true, 0, 0);
         }
         synchronized (state) {
-            long remainingMs = state.lockUntilMs - System.currentTimeMillis();
+            if (isOtpEntryExpired(state, now)) {
+                otpMemory.remove(orderReference, state);
+                return new Decision(true, 0, 0);
+            }
+            long remainingMs = state.lockUntilMs - now;
             if (remainingMs > 0) {
                 return new Decision(false, (int) Math.max(1, remainingMs / 1000L), state.strikes);
             }
@@ -245,19 +268,50 @@ public class AuthRateLimiter {
     }
 
     private Decision memoryOtpFailure(String orderReference) {
+        long now = System.currentTimeMillis();
+        if (!otpMemory.containsKey(orderReference) && otpMemory.size() >= MAX_MEMORY_BUCKETS) {
+            evictExpiredOtp(now);
+            if (otpMemory.size() >= MAX_MEMORY_BUCKETS) {
+                // Bounded fallback memory: fail closed instead of growing past the cap.
+                return new Decision(false, OTP_LOCK_SECONDS, OTP_MAX_ATTEMPTS);
+            }
+        }
         OtpMemory state = otpMemory.computeIfAbsent(orderReference, k -> new OtpMemory());
         synchronized (state) {
-            long now = System.currentTimeMillis();
+            if (isOtpEntryExpired(state, now)) {
+                state.strikes = 0;
+                state.lockUntilMs = 0;
+                state.expiresAtMs = 0;
+            }
             if (state.lockUntilMs > now) {
                 return new Decision(false, (int) Math.max(1, (state.lockUntilMs - now) / 1000L), state.strikes);
+            }
+            if (state.strikes == 0) {
+                state.expiresAtMs = now + OTP_LOCK_SECONDS * 1000L;
             }
             state.strikes++;
             if (state.strikes >= OTP_MAX_ATTEMPTS) {
                 state.lockUntilMs = now + OTP_LOCK_SECONDS * 1000L;
+                state.expiresAtMs = state.lockUntilMs;
                 return new Decision(false, OTP_LOCK_SECONDS, state.strikes);
             }
             return new Decision(true, OTP_LOCK_SECONDS, state.strikes);
         }
+    }
+
+    private void evictExpiredOtp(long now) {
+        for (Map.Entry<String, OtpMemory> entry : otpMemory.entrySet()) {
+            OtpMemory state = entry.getValue();
+            synchronized (state) {
+                if (isOtpEntryExpired(state, now)) {
+                    otpMemory.remove(entry.getKey(), state);
+                }
+            }
+        }
+    }
+
+    private static boolean isOtpEntryExpired(OtpMemory state, long now) {
+        return state.expiresAtMs > 0 && now >= state.expiresAtMs && state.lockUntilMs <= now;
     }
 
     private static Decision parse(List<?> raw, int fallbackRetry) {
@@ -302,10 +356,12 @@ public class AuthRateLimiter {
     private static final class MemoryWindow {
         private int count;
         private long windowStartMs;
+        private long windowMs;
     }
 
     private static final class OtpMemory {
         private int strikes;
         private long lockUntilMs;
+        private long expiresAtMs;
     }
 }

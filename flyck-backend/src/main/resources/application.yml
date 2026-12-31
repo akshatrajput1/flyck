@@ -12,6 +12,9 @@ spring:
     username: ${DB_USERNAME:flyck_user}
     password: ${DB_PASSWORD:}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      # Safety net: a stuck lock wait fails fast instead of hanging the connection (PostgreSQL-only; no H2 in tests).
+      connection-init-sql: "SET lock_timeout = '5s'"
 
   jpa:
     hibernate:
@@ -82,6 +85,7 @@ flyck:
   storage:
     local-dir: ${FLYCK_LOCAL_STORAGE_DIR:./uploads}
     local-signing-secret: ${MEDIA_SIGNING_SECRET:}
+    public-base-url: ${MEDIA_PUBLIC_BASE_URL:}
     r2:
       endpoint: ${R2_ENDPOINT:}
       access-key: ${R2_ACCESS_KEY:}
@@ -92,6 +96,7 @@ flyck:
     groq-api-key: ${GROQ_API_KEY:}
     groq-model: ${GROQ_MODEL:openai/gpt-oss-20b}
     gemini-api-key: ${GEMINI_API_KEY:}
+    gemini-model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
   forensics:
     sightengine-user: ${SIGHTENGINE_API_USER:}
     sightengine-secret: ${SIGHTENGINE_API_SECRET:}

@@ -17,8 +17,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import com.flyck.inventory.service.InventoryService;
 import com.flyck.order.entity.Order;
 import com.flyck.order.entity.Order.OrderStatus;
-import com.flyck.order.entity.Order.PaymentStatus;
 import com.flyck.order.entity.Order.PaymentMethod;
+import com.flyck.order.entity.Order.PaymentStatus;
 import com.flyck.order.repository.OrderRepository;
 import com.flyck.payment.entity.PaymentRefund;
 import com.flyck.payment.entity.PaymentRefund.RefundStatus;
@@ -121,7 +121,7 @@ class PaymentServiceRefundTest {
                 .paymentMethod(PaymentMethod.ONLINE).totalAmount(new BigDecimal("199.00"))
                 .build();
         Mockito.when(fx.txnRepo.findByGatewayOrderId("order_created")).thenReturn(Optional.of(txn));
-        Mockito.when(fx.orderRepo.findByOrderReference("ORD-CREATED")).thenReturn(Optional.of(pending));
+        Mockito.when(fx.orderRepo.lockByOrderReference("ORD-CREATED")).thenReturn(Optional.of(pending));
         Mockito.when(fx.txnRepo.save(Mockito.any(PaymentTransaction.class))).thenAnswer(inv -> inv.getArgument(0));
 
         byte[] raw = failedPayload("order_created").getBytes(StandardCharsets.UTF_8);
@@ -157,14 +157,13 @@ class PaymentServiceRefundTest {
                 .amountPaise(5000L).status(RefundStatus.PROCESSED)
                 .build();
 
-        Mockito.when(fx.orderRepo.findByOrderReference("ORD-PART")).thenReturn(Optional.of(order));
         Mockito.when(fx.orderRepo.save(Mockito.any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
         Mockito.when(fx.txnRepo.findTopByOrderReferenceOrderByIdDesc("ORD-PART"))
                 .thenReturn(Optional.of(txn));
         Mockito.when(fx.refundRepo.findByOrderReferenceOrderByIdDesc("ORD-PART"))
                 .thenReturn(List.of(first));
 
-        ReflectionTestUtils.invokeMethod(fx.service, "applyProcessedRefund", first);
+        ReflectionTestUtils.invokeMethod(fx.service, "applyProcessedRefund", first, order);
 
         assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
         assertThat(order.getRefundedAmount()).isEqualByComparingTo("50.00");
@@ -181,7 +180,7 @@ class PaymentServiceRefundTest {
         Mockito.when(fx.txnRepo.findById(10L)).thenReturn(Optional.of(txn));
         Mockito.when(fx.txnRepo.save(Mockito.any(PaymentTransaction.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        ReflectionTestUtils.invokeMethod(fx.service, "applyProcessedRefund", second);
+        ReflectionTestUtils.invokeMethod(fx.service, "applyProcessedRefund", second, order);
 
         assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
         assertThat(order.getRefundedAmount()).isEqualByComparingTo("100.00");

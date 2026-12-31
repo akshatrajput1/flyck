@@ -194,11 +194,30 @@ public class AuthController {
         return allowedOrigins != null && allowedOrigins.stream().anyMatch(o -> o.trim().equalsIgnoreCase(origin.trim()));
     }
 
+    /**
+     * Resolves the client IP used as a rate-limit key when running behind the bundled Nginx.
+     * <p>Nginx overwrites {@code X-Real-IP} with {@code $remote_addr} and appends the real peer as the
+     * right-most {@code X-Forwarded-For} hop ({@code $proxy_add_x_forwarded_for}); the left-most hops are
+     * attacker-controlled, so they are never trusted. We prefer the single-hop {@code X-Real-IP} and fall
+     * back to the right-most non-blank {@code X-Forwarded-For} hop. Only enable
+     * {@code flyck.security.trust-proxy-headers} when the backend is exclusively reachable through a trusted
+     * proxy that overwrites these headers (never when clients can connect directly).
+     */
     private String resolveClientIp(HttpServletRequest req) {
         if (trustProxyHeaders) {
+            String realIp = req.getHeader("X-Real-IP");
+            if (realIp != null && !realIp.isBlank()) {
+                return realIp.trim();
+            }
             String forwarded = req.getHeader("X-Forwarded-For");
             if (forwarded != null && !forwarded.isBlank()) {
-                return forwarded.split(",")[0].trim();
+                String[] hops = forwarded.split(",");
+                for (int i = hops.length - 1; i >= 0; i--) {
+                    String hop = hops[i].trim();
+                    if (!hop.isEmpty()) {
+                        return hop;
+                    }
+                }
             }
         }
         return req.getRemoteAddr() != null ? req.getRemoteAddr() : "unknown";

@@ -23,7 +23,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "flyck_checkout_reservations_held{application=\"flyck\"}",
+          "expr": "flyck_checkout_reservations_held{application=\"flyck-backend\"}",
           "legendFormat": "HELD"
         }
       ],
@@ -42,7 +42,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "flyck_inventory_quarantined_expired_batches{application=\"flyck\"}",
+          "expr": "flyck_inventory_quarantined_expired_batches{application=\"flyck-backend\"}",
           "legendFormat": "Expired"
         }
       ],
@@ -61,7 +61,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "flyck_inventory_out_of_stock_skus{application=\"flyck\"}",
+          "expr": "flyck_inventory_out_of_stock_skus{application=\"flyck-backend\"}",
           "legendFormat": "OOS"
         }
       ],
@@ -80,7 +80,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "flyck_replenishment_open_pos{application=\"flyck\"}",
+          "expr": "flyck_replenishment_open_pos{application=\"flyck-backend\"}",
           "legendFormat": "Open POs"
         }
       ],
@@ -99,7 +99,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "flyck_replenishment_open_po_value_inr{application=\"flyck\"}",
+          "expr": "flyck_replenishment_open_po_value_inr{application=\"flyck-backend\"}",
           "legendFormat": "INR"
         }
       ],
@@ -118,7 +118,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(flyck_payment_webhook_failures_total{application=\"flyck\"})",
+          "expr": "sum(flyck_payment_webhook_failures_total{application=\"flyck-backend\"})",
           "legendFormat": "Failures"
         }
       ],
@@ -137,7 +137,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(flyck_payment_refund_failures_total{application=\"flyck\"})",
+          "expr": "sum(flyck_payment_refund_failures_total{application=\"flyck-backend\"})",
           "legendFormat": "Failures"
         }
       ],
@@ -156,7 +156,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(flyck_ai_support_escalations_total{application=\"flyck\"})",
+          "expr": "sum(flyck_ai_support_escalations_total{application=\"flyck-backend\"})",
           "legendFormat": "Escalations"
         }
       ],
@@ -175,7 +175,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(flyck_ai_support_chat_latency_seconds_count{application=\"flyck\"}[1h])) + sum(increase(flyck_ai_dish_to_cart_latency_seconds_count{application=\"flyck\"}[1h]))",
+          "expr": "sum(increase(flyck_ai_support_chat_latency_seconds_count{application=\"flyck-backend\"}[1h])) + sum(increase(flyck_ai_dish_to_cart_latency_seconds_count{application=\"flyck-backend\"}[1h]))",
           "legendFormat": "Turns + plans"
         }
       ],
@@ -194,12 +194,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "1000 * (rate(flyck_ai_support_chat_latency_seconds_sum{application=\"flyck\"}[5m]) / clamp_min(rate(flyck_ai_support_chat_latency_seconds_count{application=\"flyck\"}[5m]), 1e-9))",
+          "expr": "1000 * (rate(flyck_ai_support_chat_latency_seconds_sum{application=\"flyck-backend\"}[5m]) / clamp_min(rate(flyck_ai_support_chat_latency_seconds_count{application=\"flyck-backend\"}[5m]), 1e-9))",
           "legendFormat": "avg ms"
         },
         {
           "refId": "B",
-          "expr": "1000 * flyck_ai_support_chat_latency_seconds_max{application=\"flyck\"}",
+          "expr": "1000 * flyck_ai_support_chat_latency_seconds_max{application=\"flyck-backend\"}",
           "legendFormat": "max ms"
         }
       ],
@@ -221,12 +221,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "1000 * (rate(flyck_ai_dish_to_cart_latency_seconds_sum{application=\"flyck\"}[5m]) / clamp_min(rate(flyck_ai_dish_to_cart_latency_seconds_count{application=\"flyck\"}[5m]), 1e-9))",
+          "expr": "1000 * (rate(flyck_ai_dish_to_cart_latency_seconds_sum{application=\"flyck-backend\"}[5m]) / clamp_min(rate(flyck_ai_dish_to_cart_latency_seconds_count{application=\"flyck-backend\"}[5m]), 1e-9))",
           "legendFormat": "avg ms"
         },
         {
           "refId": "B",
-          "expr": "1000 * flyck_ai_dish_to_cart_latency_seconds_max{application=\"flyck\"}",
+          "expr": "1000 * flyck_ai_dish_to_cart_latency_seconds_max{application=\"flyck-backend\"}",
           "legendFormat": "max ms"
         }
       ],
@@ -248,22 +248,22 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "flyck_checkout_reservations_held{application=\"flyck\"}",
+          "expr": "flyck_checkout_reservations_held{application=\"flyck-backend\"}",
           "legendFormat": "Held reservations"
         },
         {
           "refId": "B",
-          "expr": "flyck_replenishment_open_pos{application=\"flyck\"}",
+          "expr": "flyck_replenishment_open_pos{application=\"flyck-backend\"}",
           "legendFormat": "Open POs"
         },
         {
           "refId": "C",
-          "expr": "flyck_inventory_out_of_stock_skus{application=\"flyck\"}",
+          "expr": "flyck_inventory_out_of_stock_skus{application=\"flyck-backend\"}",
           "legendFormat": "Out-of-stock SKUs"
         },
         {
           "refId": "D",
-          "expr": "flyck_inventory_quarantined_expired_batches{application=\"flyck\"}",
+          "expr": "flyck_inventory_quarantined_expired_batches{application=\"flyck-backend\"}",
           "legendFormat": "Quarantined expired batches"
         }
       ],
@@ -285,17 +285,17 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(flyck_payment_webhook_failures_total{application=\"flyck\"}[5m]))",
+          "expr": "sum(increase(flyck_payment_webhook_failures_total{application=\"flyck-backend\"}[5m]))",
           "legendFormat": "Webhook failures"
         },
         {
           "refId": "B",
-          "expr": "sum(increase(flyck_payment_refund_failures_total{application=\"flyck\"}[5m]))",
+          "expr": "sum(increase(flyck_payment_refund_failures_total{application=\"flyck-backend\"}[5m]))",
           "legendFormat": "Refund failures"
         },
         {
           "refId": "C",
-          "expr": "sum(increase(flyck_ai_support_escalations_total{application=\"flyck\"}[5m]))",
+          "expr": "sum(increase(flyck_ai_support_escalations_total{application=\"flyck-backend\"}[5m]))",
           "legendFormat": "AI escalations"
         }
       ],

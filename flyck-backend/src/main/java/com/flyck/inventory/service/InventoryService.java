@@ -121,7 +121,8 @@ public class InventoryService {
                 -quantity, saved.getAvailableStock(), "DAMAGED", remarks != null ? remarks : "Damaged stock logged");
 
         if (saved.getAvailableStock() <= saved.getReorderLevel()) {
-            replenishmentService.evaluateAndTriggerReorder(storeId, sku, TriggerReason.DAMAGE_WRITEOFF);
+            // Defer REQUIRES_NEW reorder evaluation until after commit so it never waits on the row lock held here.
+            scheduleReorderEvaluation(storeId, sku, TriggerReason.DAMAGE_WRITEOFF);
         }
 
         return saved;
@@ -299,17 +300,17 @@ public class InventoryService {
             if (item.getAvailableStock() <= item.getReorderLevel()) {
                 // evaluateAndTriggerReorder runs in REQUIRES_NEW; defer until this transaction commits so the
                 // separate transaction observes the decremented availableStock instead of the stale pre-commit value.
-                scheduleReorderEvaluation(reservation.getStoreId(), reservation.getSku());
+                scheduleReorderEvaluation(reservation.getStoreId(), reservation.getSku(), TriggerReason.SALE);
             }
         }
 
         return reservations;
     }
 
-    private void scheduleReorderEvaluation(Long storeId, String sku) {
+    private void scheduleReorderEvaluation(Long storeId, String sku, TriggerReason reason) {
         AfterCommit.run(() -> {
             try {
-                replenishmentService.evaluateAndTriggerReorder(storeId, sku, TriggerReason.SALE);
+                replenishmentService.evaluateAndTriggerReorder(storeId, sku, reason);
             } catch (RuntimeException ex) {
                 log.warn("Post-commit reorder evaluation failed for store {} SKU {}: {}", storeId, sku, ex.getMessage());
             }
@@ -468,8 +469,8 @@ public class InventoryService {
                                 -deduct, item.getAvailableStock(), batch.getBatchCode(),
                                 "Expired batch quarantined (expiry=" + batch.getExpiryDate() + ")");
                         if (item.getAvailableStock() <= item.getReorderLevel()) {
-                            replenishmentService.evaluateAndTriggerReorder(
-                                    item.getStoreId(), item.getSku(), TriggerReason.EXPIRY_QUARANTINE);
+                            // Defer REQUIRES_NEW reorder evaluation until after commit so it never waits on the row lock held here.
+                            scheduleReorderEvaluation(item.getStoreId(), item.getSku(), TriggerReason.EXPIRY_QUARANTINE);
                         }
                     });
             quarantinedBatches++;

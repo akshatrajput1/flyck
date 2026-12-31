@@ -13,8 +13,6 @@ scrape_configs:
       credentials: "__SCRAPE_TOKEN__"
     static_configs:
       - targets: ["flyck-backend:8080"]
-        labels:
-          application: flyck
 
   - job_name: prometheus
     static_configs:

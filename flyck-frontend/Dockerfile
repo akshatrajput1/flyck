@@ -23,9 +23,11 @@ RUN npm run build
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
 # Optional extra https:// image origin (R2/CDN) appended to Nginx CSP img-src to match backend SecurityConfig
 ENV MEDIA_PUBLIC_ORIGIN=""
-RUN mkdir -p /etc/nginx/templates \
-    && chown -R nginx:nginx /etc/nginx/templates /etc/nginx/conf.d
+RUN mkdir -p /etc/nginx/templates /etc/nginx/snippets \
+    && chown -R nginx:nginx /etc/nginx/templates /etc/nginx/conf.d /etc/nginx/snippets
 COPY --chown=nginx:nginx nginx.conf /etc/nginx/templates/default.conf.template
+COPY --chown=nginx:nginx flyck-security-headers.sh /docker-entrypoint.d/40-flyck-security-headers.sh
+RUN chmod 0755 /docker-entrypoint.d/40-flyck-security-headers.sh
 COPY --from=build --chown=nginx:nginx /app/dist /usr/share/nginx/html
 
 USER nginx

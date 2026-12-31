@@ -55,6 +55,73 @@ class FlyckBackendApplicationTests {
     }
 
     @Test
+    void hikariConnectionInitSqlSetsPostgresLockTimeoutSafetyNet() {
+        String lockTimeout = jdbcTemplate.queryForObject("SHOW lock_timeout", String.class);
+        assertThat(lockTimeout).isEqualTo("5s");
+    }
+
+    @Test
+    void reportDamagedStockDefersReorderUntilAfterCommitWithoutSelfDeadlock() {
+        Long testStoreId = 9902L;
+        String testSku = "DMG-TEST-" + UUID.randomUUID().toString().substring(0, 6);
+        try {
+            inventoryService.addOrRestockItem(new AddStockRequest(testStoreId, testSku, "Damage Test Milk", 5, 10, 12));
+
+            long start = System.nanoTime();
+            inventoryService.reportDamagedStock(testStoreId, testSku, 2, "integration test");
+            long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+
+            // A self-deadlock would block on the 5s PostgreSQL lock_timeout instead of completing promptly.
+            assertThat(elapsedMs).isLessThan(4_000L);
+            StoreInventory after = inventoryRepo.findByStoreIdAndSku(testStoreId, testSku).orElseThrow();
+            assertThat(after.getAvailableStock()).isEqualTo(3);
+            assertThat(after.getRestockStatus()).isEqualTo(StoreInventory.RestockStatus.PO_GENERATED);
+            Integer poCount = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM purchase_orders WHERE store_id = ? AND sku = ? AND trigger_reason = 'DAMAGE_WRITEOFF'",
+                    Integer.class, testStoreId, testSku);
+            assertThat(poCount).isEqualTo(1);
+        } finally {
+            cleanupInventory(testStoreId, testSku);
+        }
+    }
+
+    @Test
+    void quarantineExpiredBatchesDefersReorderUntilAfterCommitWithoutSelfDeadlock() {
+        Long testStoreId = 9903L;
+        String testSku = "EXP-TEST-" + UUID.randomUUID().toString().substring(0, 6);
+        try {
+            inventoryService.addOrRestockItem(new AddStockRequest(testStoreId, testSku, "Expiry Test Milk", 4, 10, 12));
+            jdbcTemplate.update(
+                    "UPDATE inventory_batches SET expiry_date = CURRENT_DATE - 1 WHERE store_id = ? AND sku = ?",
+                    testStoreId, testSku);
+
+            long start = System.nanoTime();
+            inventoryService.quarantineExpiredBatches();
+            long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+
+            // A self-deadlock would block on the 5s PostgreSQL lock_timeout instead of completing promptly.
+            assertThat(elapsedMs).isLessThan(4_000L);
+            StoreInventory after = inventoryRepo.findByStoreIdAndSku(testStoreId, testSku).orElseThrow();
+            assertThat(after.getAvailableStock()).isZero();
+            assertThat(after.getRestockStatus()).isEqualTo(StoreInventory.RestockStatus.PO_GENERATED);
+            Integer poCount = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM purchase_orders WHERE store_id = ? AND sku = ? AND trigger_reason = 'EXPIRY_QUARANTINE'",
+                    Integer.class, testStoreId, testSku);
+            assertThat(poCount).isEqualTo(1);
+        } finally {
+            cleanupInventory(testStoreId, testSku);
+        }
+    }
+
+    private void cleanupInventory(Long storeId, String sku) {
+        jdbcTemplate.update("DELETE FROM purchase_orders WHERE store_id = ? AND sku = ?", storeId, sku);
+        jdbcTemplate.update("DELETE FROM inventory_reservations WHERE store_id = ? AND sku = ?", storeId, sku);
+        jdbcTemplate.update("DELETE FROM inventory_ledger WHERE store_id = ? AND sku = ?", storeId, sku);
+        jdbcTemplate.update("DELETE FROM inventory_batches WHERE store_id = ? AND sku = ?", storeId, sku);
+        jdbcTemplate.update("DELETE FROM store_inventory WHERE store_id = ? AND sku = ?", storeId, sku);
+    }
+
+    @Test
     void pessimisticWriteLockPreventsOversellingUnderConcurrentReservations() throws Exception {
         Long testStoreId = 9901L;
         String testSku = "LOCK-TEST-" + UUID.randomUUID().toString().substring(0, 6);

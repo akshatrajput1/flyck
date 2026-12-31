@@ -26,13 +26,14 @@ public interface RiderProfileRepository extends JpaRepository<RiderProfile, Long
 
     List<RiderProfile> findByOnlineTrueAndBusyFalse();
 
+    // Redis GEO set "riders:geo" stores userId values (see LiveOpsService), so candidates are user IDs only.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(
             @QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query("""
         SELECT r FROM RiderProfile r
         WHERE r.online = true AND r.busy = false
-          AND (r.userId IN :candidateIds OR r.id IN :candidateIds)
+          AND r.userId IN :candidateIds
         """)
     List<RiderProfile> lockFirstAvailableAmong(
             @Param("candidateIds") Collection<Long> candidateIds,

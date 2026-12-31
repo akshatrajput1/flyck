@@ -74,52 +74,86 @@ public class PaymentService {
         return razorpayConfig.isRazorpayEnabled();
     }
 
-    @Transactional
+    /**
+     * Creates (or reuses) the Razorpay order for an awaiting-payment order.
+     * Deliberately NOT transactional: the Razorpay HTTP call executes outside any DB transaction.
+     * Two short transactions lock the order row and persist the payment transaction separately.
+     */
     public OnlinePaymentInitResponse initiateOnlinePayment(Order order) {
         if (order.getStatus() != OrderStatus.PAYMENT_PENDING) {
             throw new IllegalStateException("Order is not awaiting payment: " + order.getStatus());
         }
+        String orderRef = order.getOrderReference();
         long amountPaise = toPaise(order.getTotalAmount());
 
+        // Short TX 1: lock the order and reuse an existing CREATED gateway order if present.
+        OnlinePaymentInitResponse reusable = inNewTransaction(() -> {
+            Order locked = orderRepo.lockByOrderReference(orderRef).orElse(order);
+            if (locked.getStatus() != OrderStatus.PAYMENT_PENDING) {
+                throw new IllegalStateException("Order is not awaiting payment: " + locked.getStatus());
+            }
+            return findReusableCreatedTransaction(locked).orElse(null);
+        });
+        if (reusable != null) {
+            return reusable;
+        }
+
+        // External gateway call with no DB transaction and no row lock held.
+        var gatewayOrder = gatewayClient.createOrder(
+                amountPaise,
+                "INR",
+                orderRef,
+                Map.of("orderReference", orderRef, "storeId", String.valueOf(order.getStoreId()))
+        );
+
+        // Short TX 2: lock the order again, persist the new transaction unless a concurrent
+        // initiator already stored a reusable CREATED one (then reuse that one).
+        return inNewTransaction(() -> {
+            Order locked = orderRepo.lockByOrderReference(orderRef).orElse(order);
+            if (locked.getStatus() != OrderStatus.PAYMENT_PENDING) {
+                throw new IllegalStateException("Order is not awaiting payment: " + locked.getStatus());
+            }
+            OnlinePaymentInitResponse concurrent = findReusableCreatedTransaction(locked).orElse(null);
+            if (concurrent != null) {
+                log.info("Reusing concurrently created payment transaction {} for order {}",
+                        concurrent.razorpayOrderId(), orderRef);
+                return concurrent;
+            }
+            txnRepo.save(PaymentTransaction.builder()
+                    .orderId(locked.getId())
+                    .orderReference(orderRef)
+                    .provider("RAZORPAY")
+                    .gatewayOrderId(gatewayOrder.razorpayOrderId())
+                    .amountPaise(amountPaise)
+                    .currency("INR")
+                    .status(TxnStatus.CREATED)
+                    .build());
+            return new OnlinePaymentInitResponse(
+                    locked.getId(),
+                    orderRef,
+                    gatewayOrder.razorpayOrderId(),
+                    razorpayConfig.getKeyId(),
+                    amountPaise,
+                    "INR"
+            );
+        });
+    }
+
+    private Optional<OnlinePaymentInitResponse> findReusableCreatedTransaction(Order order) {
         Optional<PaymentTransaction> existing = txnRepo.findTopByOrderReferenceOrderByIdDesc(order.getOrderReference());
         if (existing.isPresent()
                 && existing.get().getStatus() == TxnStatus.CREATED
                 && existing.get().getGatewayOrderId() != null) {
-            return new OnlinePaymentInitResponse(
+            return Optional.of(new OnlinePaymentInitResponse(
                     order.getId(),
                     order.getOrderReference(),
                     existing.get().getGatewayOrderId(),
                     razorpayConfig.getKeyId(),
                     existing.get().getAmountPaise(),
                     existing.get().getCurrency()
-            );
+            ));
         }
-
-        var gatewayOrder = gatewayClient.createOrder(
-                amountPaise,
-                "INR",
-                order.getOrderReference(),
-                Map.of("orderReference", order.getOrderReference(), "storeId", String.valueOf(order.getStoreId()))
-        );
-
-        txnRepo.save(PaymentTransaction.builder()
-                .orderId(order.getId())
-                .orderReference(order.getOrderReference())
-                .provider("RAZORPAY")
-                .gatewayOrderId(gatewayOrder.razorpayOrderId())
-                .amountPaise(amountPaise)
-                .currency("INR")
-                .status(TxnStatus.CREATED)
-                .build());
-
-        return new OnlinePaymentInitResponse(
-                order.getId(),
-                order.getOrderReference(),
-                gatewayOrder.razorpayOrderId(),
-                razorpayConfig.getKeyId(),
-                amountPaise,
-                "INR"
-        );
+        return Optional.empty();
     }
 
     @Transactional
@@ -289,27 +323,47 @@ public class PaymentService {
         String gatewayOrderId = getString(payment, "order_id");
         String errDesc = getString(payment, "error_description");
 
-        txnRepo.findByGatewayOrderId(gatewayOrderId).ifPresent(txn -> {
-            if (txn.getStatus() == TxnStatus.CAPTURED
-                    || txn.getStatus() == TxnStatus.REFUNDED
-                    || txn.getStatus() == TxnStatus.AUTHORIZED) {
-                log.info("Ignoring late payment.failed for {} already {}", txn.getOrderReference(), txn.getStatus());
+        txnRepo.findByGatewayOrderId(gatewayOrderId).ifPresent(hint -> {
+            if (isProtectedTxnStatus(hint.getStatus())) {
+                log.info("Ignoring late payment.failed for {} already {}", hint.getOrderReference(), hint.getStatus());
                 return;
             }
-            Order order = orderRepo.findByOrderReference(txn.getOrderReference()).orElse(null);
-            if (order != null && (order.getPaymentStatus() == PaymentStatus.PAID
-                    || order.getPaymentStatus() == PaymentStatus.REFUNDED
-                    || order.getStatus() != OrderStatus.PAYMENT_PENDING)) {
-                log.info("Ignoring late payment.failed for order {} in status {} payment {}",
-                        order.getOrderReference(), order.getStatus(), order.getPaymentStatus());
-                return;
-            }
-            txn.setGatewayPaymentId(paymentId);
-            txn.setStatus(TxnStatus.FAILED);
-            txn.setFailureReason(errDesc);
-            txnRepo.save(txn);
-            log.info("Recorded failed Razorpay payment {} for gateway order {}", paymentId, gatewayOrderId);
+            inNewTransaction(() -> {
+                // Lock the order first, then re-read the transaction under that lock so a concurrent
+                // CAPTURED/REFUNDED transition committed just before the lock is observed.
+                Order order = orderRepo.lockByOrderReference(hint.getOrderReference()).orElse(null);
+                if (order != null && isOrderFinalizedForPayment(order)) {
+                    log.info("Ignoring late payment.failed for order {} in status {} payment {}",
+                            order.getOrderReference(), order.getStatus(), order.getPaymentStatus());
+                    return null;
+                }
+                PaymentTransaction txn = hint.getId() != null
+                        ? txnRepo.findById(hint.getId()).orElse(hint)
+                        : txnRepo.findByGatewayOrderId(gatewayOrderId).orElse(hint);
+                if (isProtectedTxnStatus(txn.getStatus())) {
+                    log.info("Ignoring late payment.failed for {} already {}", txn.getOrderReference(), txn.getStatus());
+                    return null;
+                }
+                txn.setGatewayPaymentId(paymentId);
+                txn.setStatus(TxnStatus.FAILED);
+                txn.setFailureReason(errDesc);
+                txnRepo.save(txn);
+                log.info("Recorded failed Razorpay payment {} for gateway order {}", paymentId, gatewayOrderId);
+                return null;
+            });
         });
+    }
+
+    private static boolean isProtectedTxnStatus(TxnStatus status) {
+        return status == TxnStatus.CAPTURED
+                || status == TxnStatus.REFUNDED
+                || status == TxnStatus.AUTHORIZED;
+    }
+
+    private static boolean isOrderFinalizedForPayment(Order order) {
+        return order.getPaymentStatus() == PaymentStatus.PAID
+                || order.getPaymentStatus() == PaymentStatus.REFUNDED
+                || order.getStatus() != OrderStatus.PAYMENT_PENDING;
     }
 
     private void processRefundWebhook(JsonObject root, RefundStatus newStatus) {
@@ -323,26 +377,44 @@ public class PaymentService {
             found = txnRepo.findByGatewayPaymentId(paymentId)
                     .flatMap(t -> refundRepo.findByOrderReferenceOrderByIdDesc(t.getOrderReference()).stream().findFirst());
         }
-        found.ifPresent(pr -> {
-            if (pr.getStatus() == RefundStatus.PROCESSED && newStatus != RefundStatus.PROCESSED) {
-                log.info("Ignoring late {} for refund {} already PROCESSED", newStatus, pr.getId());
+        found.ifPresent(hint -> {
+            if (hint.getStatus() == RefundStatus.PROCESSED && newStatus != RefundStatus.PROCESSED) {
+                log.info("Ignoring late {} for refund {} already PROCESSED", newStatus, hint.getId());
                 return;
             }
-            if (pr.getStatus() == newStatus) {
+            if (hint.getStatus() == newStatus) {
                 return;
             }
-            Order existing = orderRepo.findByOrderReference(pr.getOrderReference()).orElse(null);
-            if (existing != null && existing.getPaymentStatus() == PaymentStatus.REFUNDED
-                    && newStatus != RefundStatus.PROCESSED) {
-                log.info("Ignoring {} that would move refunded order {}", newStatus, pr.getOrderReference());
-                return;
-            }
-            pr.setGatewayRefundId(refundId);
-            pr.setStatus(newStatus);
-            refundRepo.save(pr);
-            if (newStatus == RefundStatus.PROCESSED) {
-                applyProcessedRefund(pr);
-            }
+            inNewTransaction(() -> {
+                // Lock the order first, then re-read the refund under that lock.
+                Order lockedOrder = orderRepo.lockByOrderReference(hint.getOrderReference()).orElse(null);
+                PaymentRefund pr = hint.getId() != null
+                        ? refundRepo.findById(hint.getId()).orElse(hint)
+                        : hint;
+                if (pr.getStatus() == RefundStatus.PROCESSED && newStatus != RefundStatus.PROCESSED) {
+                    log.info("Ignoring late {} for refund {} already PROCESSED", newStatus, pr.getId());
+                    return null;
+                }
+                if (pr.getStatus() == newStatus) {
+                    return null;
+                }
+                if (lockedOrder != null && lockedOrder.getPaymentStatus() == PaymentStatus.REFUNDED
+                        && newStatus != RefundStatus.PROCESSED) {
+                    log.info("Ignoring {} that would move refunded order {}", newStatus, pr.getOrderReference());
+                    return null;
+                }
+                pr.setGatewayRefundId(refundId);
+                pr.setStatus(newStatus);
+                refundRepo.save(pr);
+                if (newStatus == RefundStatus.PROCESSED) {
+                    if (lockedOrder != null) {
+                        applyProcessedRefund(pr, lockedOrder);
+                    } else {
+                        log.warn("Refund {} marked PROCESSED but order {} was not found", pr.getId(), pr.getOrderReference());
+                    }
+                }
+                return null;
+            });
         });
     }
 
@@ -465,7 +537,7 @@ public class PaymentService {
                     refund.getAmountPaise(),
                     refund.getIdempotencyKey(),
                     refund.getReason());
-            return inNewTransaction(() -> markRefundProcessed(refundId, result.refundId(), result.status()));
+            return markRefundProcessed(refundId, result.refundId(), result.status());
         } catch (Exception ex) {
             log.error("Razorpay refund failed for {}: {}", refund.getOrderReference(), ex.getMessage());
             FlyckMetrics.refundFailure();
@@ -513,53 +585,58 @@ public class PaymentService {
     }
 
     private PaymentRefund markRefundProcessed(Long refundId, String gatewayRefundId, String gatewayStatus) {
-        PaymentRefund refund = refundRepo.findById(refundId).orElseThrow();
-        refund.setGatewayRefundId(gatewayRefundId);
-        boolean processed = "processed".equalsIgnoreCase(gatewayStatus);
-        refund.setStatus(processed ? RefundStatus.PROCESSED : RefundStatus.PENDING);
-        refundRepo.save(refund);
-        if (processed) {
-            applyProcessedRefund(refund);
-        }
-        return refund;
+        // Read the order reference outside the write transaction so the order lock is the first
+        // statement of the new transaction and the refund re-read inside it sees fresh committed state.
+        PaymentRefund initial = refundRepo.findById(refundId).orElseThrow();
+        return inNewTransaction(() -> {
+            Order lockedOrder = orderRepo.lockByOrderReference(initial.getOrderReference()).orElse(null);
+            PaymentRefund refund = refundRepo.findById(refundId).orElse(initial);
+            refund.setGatewayRefundId(gatewayRefundId);
+            boolean processed = "processed".equalsIgnoreCase(gatewayStatus);
+            refund.setStatus(processed ? RefundStatus.PROCESSED : RefundStatus.PENDING);
+            refundRepo.save(refund);
+            if (processed && lockedOrder != null) {
+                applyProcessedRefund(refund, lockedOrder);
+            }
+            return refund;
+        });
     }
 
     /**
      * Recomputes cumulative PROCESSED refunds for the order. Partial refunds keep the
      * transaction CAPTURED and the order PAID until cumulative refunded paise cover the
      * captured amount; only then are payment_transactions and order marked REFUNDED.
+     * Caller must hold the order row lock via orderRepo.lockByOrderReference.
      */
-    private void applyProcessedRefund(PaymentRefund refund) {
+    private void applyProcessedRefund(PaymentRefund refund, Order order) {
         String orderRef = refund.getOrderReference();
         long cumulativeProcessedPaise = refundRepo.findByOrderReferenceOrderByIdDesc(orderRef).stream()
                 .filter(r -> r.getStatus() == RefundStatus.PROCESSED)
                 .mapToLong(r -> r.getAmountPaise() != null ? r.getAmountPaise() : 0L)
                 .sum();
-        orderRepo.findByOrderReference(orderRef).ifPresent(order -> {
-            long capturedPaise = capturedPaiseForOrder(order);
-            boolean fullyRefunded = cumulativeProcessedPaise > 0 && cumulativeProcessedPaise >= capturedPaise;
-            BigDecimal cumulativeInr = BigDecimal.valueOf(cumulativeProcessedPaise)
-                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-            BigDecimal existing = order.getRefundedAmount() != null ? order.getRefundedAmount() : BigDecimal.ZERO;
-            order.setRefundedAmount(existing.max(cumulativeInr));
-            if (fullyRefunded) {
-                order.setPaymentStatus(PaymentStatus.REFUNDED);
+        long capturedPaise = capturedPaiseForOrder(order);
+        boolean fullyRefunded = cumulativeProcessedPaise > 0 && cumulativeProcessedPaise >= capturedPaise;
+        BigDecimal cumulativeInr = BigDecimal.valueOf(cumulativeProcessedPaise)
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        BigDecimal existing = order.getRefundedAmount() != null ? order.getRefundedAmount() : BigDecimal.ZERO;
+        order.setRefundedAmount(existing.max(cumulativeInr));
+        if (fullyRefunded) {
+            order.setPaymentStatus(PaymentStatus.REFUNDED);
+        }
+        orderRepo.save(order);
+        if (fullyRefunded) {
+            PaymentTransaction txn = refund.getPaymentTransactionId() != null
+                    ? txnRepo.findById(refund.getPaymentTransactionId()).orElse(null)
+                    : null;
+            if (txn == null) {
+                txn = txnRepo.findTopByOrderReferenceOrderByIdDesc(orderRef).orElse(null);
             }
-            orderRepo.save(order);
-            if (fullyRefunded) {
-                PaymentTransaction txn = refund.getPaymentTransactionId() != null
-                        ? txnRepo.findById(refund.getPaymentTransactionId()).orElse(null)
-                        : null;
-                if (txn == null) {
-                    txn = txnRepo.findTopByOrderReferenceOrderByIdDesc(orderRef).orElse(null);
-                }
-                if (txn != null && txn.getStatus() != TxnStatus.REFUNDED) {
-                    txn.setStatus(TxnStatus.REFUNDED);
-                    txnRepo.save(txn);
-                }
+            if (txn != null && txn.getStatus() != TxnStatus.REFUNDED) {
+                txn.setStatus(TxnStatus.REFUNDED);
+                txnRepo.save(txn);
             }
-            eventPublisher.publishOrderUpdate(order);
-        });
+        }
+        eventPublisher.publishOrderUpdate(order);
     }
 
     private long capturedPaiseForOrder(Order order) {

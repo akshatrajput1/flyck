@@ -42,7 +42,12 @@ public class LocalDevMediaStorageService implements MediaStorageService {
     private final Environment environment;
 
     public LocalDevMediaStorageService(String localDir, String secret, int port) {
-        this(localDir, secret, port, null);
+        this(localDir, secret, port, null, null);
+    }
+
+    public LocalDevMediaStorageService(
+            String localDir, String secret, int port, Environment environment) {
+        this(localDir, secret, port, environment, null);
     }
 
     @Autowired
@@ -50,10 +55,17 @@ public class LocalDevMediaStorageService implements MediaStorageService {
             @Value("${flyck.storage.local-dir:./uploads}") String localDir,
             @Value("${flyck.storage.local-signing-secret:}") String secret,
             @Value("${server.port:8080}") int port,
-            Environment environment) {
+            Environment environment,
+            @Value("${flyck.storage.public-base-url:}") String publicBaseUrl) {
         this.rootDir = Path.of(localDir).toAbsolutePath().normalize();
         this.hmacSecret = secret != null ? secret.trim() : "";
-        this.publicBase = "http://localhost:" + port + "/api/v1/media";
+        String configuredBase = publicBaseUrl != null ? publicBaseUrl.trim() : "";
+        while (configuredBase.endsWith("/")) {
+            configuredBase = configuredBase.substring(0, configuredBase.length() - 1);
+        }
+        this.publicBase = configuredBase.isEmpty()
+                ? "http://localhost:" + port + "/api/v1/media"
+                : configuredBase;
         this.environment = environment;
     }
 

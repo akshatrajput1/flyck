@@ -1,9 +1,9 @@
 package com.flyck.auth;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -13,6 +13,7 @@ import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.flyck.auth.security.AuthRateLimiter;
 import com.flyck.auth.security.AuthRateLimiter.Decision;
@@ -124,5 +125,83 @@ class AuthRateLimiterTest {
             assertThat(limiter.allow("login:1.2.3.4:a@flyck.dev")).isTrue();
         }
         assertThat(limiter.allow("login:1.2.3.4:a@flyck.dev")).isFalse();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void memoryFixedEvictsExpiredBucketsBeforeFailingClosedAtCap() {
+        AuthRateLimiter limiter = new AuthRateLimiter();
+        for (int i = 0; i < 10_000; i++) {
+            assertThat(limiter.tryAcquire("evict", "k" + i, 5, 0).allowed()).isTrue();
+        }
+        Map<String, Object> windows = (Map<String, Object>) ReflectionTestUtils.getField(limiter, "windows");
+        assertThat(windows).hasSize(10_000);
+
+        Decision overflow = limiter.tryAcquire("evict", "overflow", 5, 60);
+
+        assertThat(overflow.allowed()).isTrue();
+        assertThat(windows.size()).isLessThan(10_000);
+        assertThat(windows).containsKey("rl:evict:overflow");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void memoryFixedFailsClosedWhenAllBucketsAreStillActiveAtCap() {
+        AuthRateLimiter limiter = new AuthRateLimiter();
+        for (int i = 0; i < 10_000; i++) {
+            assertThat(limiter.tryAcquire("active", "k" + i, 5, 60).allowed()).isTrue();
+        }
+        Map<String, Object> windows = (Map<String, Object>) ReflectionTestUtils.getField(limiter, "windows");
+        assertThat(windows).hasSize(10_000);
+
+        Decision overflow = limiter.tryAcquire("active", "overflow", 5, 60);
+
+        assertThat(overflow.allowed()).isFalse();
+        assertThat(windows).hasSize(10_000);
+        assertThat(windows).doesNotContainKey("rl:active:overflow");
+        assertThat(limiter.tryAcquire("active", "k0", 5, 60).allowed()).isTrue();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void otpMemoryEvictsExpiredEntriesBeforeFailingClosedAtCap() {
+        AuthRateLimiter limiter = new AuthRateLimiter();
+        for (int i = 0; i < 10_000; i++) {
+            assertThat(limiter.recordDeliveryOtpFailure("OTP-" + i).allowed()).isTrue();
+        }
+        Map<String, Object> otpMemory = (Map<String, Object>) ReflectionTestUtils.getField(limiter, "otpMemory");
+        assertThat(otpMemory).hasSize(10_000);
+        for (Object entry : otpMemory.values()) {
+            ReflectionTestUtils.setField(entry, "expiresAtMs", 1L);
+            ReflectionTestUtils.setField(entry, "lockUntilMs", 0L);
+        }
+
+        Decision next = limiter.recordDeliveryOtpFailure("OTP-NEW");
+
+        assertThat(next.allowed()).isTrue();
+        assertThat(next.observedCount()).isEqualTo(1);
+        assertThat(otpMemory).containsOnlyKeys("OTP-NEW");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void otpMemoryReadAndFailureCleanExpiredStrikes() {
+        AuthRateLimiter limiter = new AuthRateLimiter();
+        limiter.recordDeliveryOtpFailure("ORD-EXP-READ");
+        limiter.recordDeliveryOtpFailure("ORD-EXP-READ");
+        limiter.recordDeliveryOtpFailure("ORD-EXP-FAIL");
+        Map<String, Object> otpMemory = (Map<String, Object>) ReflectionTestUtils.getField(limiter, "otpMemory");
+        ReflectionTestUtils.setField(otpMemory.get("ORD-EXP-READ"), "expiresAtMs", 1L);
+        ReflectionTestUtils.setField(otpMemory.get("ORD-EXP-READ"), "lockUntilMs", 0L);
+        ReflectionTestUtils.setField(otpMemory.get("ORD-EXP-FAIL"), "expiresAtMs", 1L);
+
+        Decision state = limiter.deliveryOtpState("ORD-EXP-READ");
+        Decision afterExpiry = limiter.recordDeliveryOtpFailure("ORD-EXP-FAIL");
+
+        assertThat(state.allowed()).isTrue();
+        assertThat(state.observedCount()).isZero();
+        assertThat(otpMemory).doesNotContainKey("ORD-EXP-READ");
+        assertThat(afterExpiry.allowed()).isTrue();
+        assertThat(afterExpiry.observedCount()).isEqualTo(1);
     }
 }

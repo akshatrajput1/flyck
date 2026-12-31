@@ -30,6 +30,7 @@ import lombok.extern.slf4j.Slf4j;
 public class LlmStructuredClient {
 
     private static final String DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b";
+    public static final String DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
     private static final int MAX_INPUT_CHARS = 2500;
     private static final int MAX_INGREDIENTS = 20;
     private static final BigDecimal MAX_BUDGET_INR = new BigDecimal("50000.00");
@@ -56,21 +57,24 @@ public class LlmStructuredClient {
     private final String groqApiKey;
     private final String groqModel;
     private final String geminiApiKey;
+    private final String geminiModel;
     private final RestClient restClient;
     private final Gson gson = new Gson();
 
     public LlmStructuredClient(String groqApiKey, String geminiApiKey) {
-        this(groqApiKey, DEFAULT_GROQ_MODEL, geminiApiKey);
+        this(groqApiKey, DEFAULT_GROQ_MODEL, geminiApiKey, DEFAULT_GEMINI_MODEL);
     }
 
     @Autowired
     public LlmStructuredClient(
             @Value("${flyck.ai.groq-api-key:}") String groqApiKey,
             @Value("${flyck.ai.groq-model:" + DEFAULT_GROQ_MODEL + "}") String groqModel,
-            @Value("${flyck.ai.gemini-api-key:}") String geminiApiKey) {
+            @Value("${flyck.ai.gemini-api-key:}") String geminiApiKey,
+            @Value("${flyck.ai.gemini-model:" + DEFAULT_GEMINI_MODEL + "}") String geminiModel) {
         this.groqApiKey = groqApiKey != null ? groqApiKey.trim() : "";
         this.groqModel = groqModel != null && !groqModel.isBlank() ? groqModel.trim() : DEFAULT_GROQ_MODEL;
         this.geminiApiKey = geminiApiKey != null ? geminiApiKey.trim() : "";
+        this.geminiModel = geminiModel != null && !geminiModel.isBlank() ? geminiModel.trim() : DEFAULT_GEMINI_MODEL;
 
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(5_000);
@@ -372,7 +376,7 @@ public class LlmStructuredClient {
         body.add("generationConfig", genConfig);
 
         String resp = restClient.post()
-                .uri("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
+                .uri("https://generativelanguage.googleapis.com/v1beta/models/" + geminiModel + ":generateContent")
                 .header("x-goog-api-key", geminiApiKey)
                 .header("Content-Type", "application/json")
                 .body(gson.toJson(body))
