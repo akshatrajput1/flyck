@@ -50,16 +50,44 @@ class FlyckMailServiceTest {
 
         MockEnvironment dev = new MockEnvironment();
         dev.setActiveProfiles("dev");
-        OutboundMail devMail = config.outboundMail(dev, "", 587, "", "", "noreply@flyck.local", true);
+        OutboundMail devMail = config.outboundMail(dev, "", 587, "", "", "noreply@flyck.local", true, false);
         assertThat(devMail).isInstanceOf(DevLogMailSink.class);
 
         MockEnvironment prod = new MockEnvironment();
         prod.setActiveProfiles("prod");
-        OutboundMail prodMail = config.outboundMail(prod, "", 587, "", "", "noreply@flyck.local", true);
+        OutboundMail prodMail = config.outboundMail(prod, "", 587, "", "", "noreply@flyck.local", true, false);
         assertThat(prodMail).isInstanceOf(ProdFailClosedMail.class);
         assertThatThrownBy(() -> prodMail.send("u@flyck.dev", "Subject", "Body"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("SMTP is not configured in production");
+    }
+
+    @Test
+    void devLogSinkRedactsPasswordResetTokenByDefaultAndCanOptIn() {
+        Logger logger = (Logger) LoggerFactory.getLogger(DevLogMailSink.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            FlyckMailService defaultMail = new FlyckMailService(new DevLogMailSink());
+            defaultMail.sendPasswordReset("u@flyck.dev", "raw-reset-token-1234567890");
+
+            assertThat(appender.list).hasSize(1);
+            assertThat(appender.list.get(0).getFormattedMessage())
+                    .contains("Reset your Flyck password")
+                    .contains("[REDACTED]")
+                    .doesNotContain("raw-reset-token-1234567890");
+
+            FlyckMailService optedInMail = new FlyckMailService(new DevLogMailSink(true));
+            optedInMail.sendPasswordReset("u@flyck.dev", "raw-reset-token-1234567890");
+
+            assertThat(appender.list).hasSize(2);
+            assertThat(appender.list.get(1).getFormattedMessage())
+                    .contains("raw-reset-token-1234567890");
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test

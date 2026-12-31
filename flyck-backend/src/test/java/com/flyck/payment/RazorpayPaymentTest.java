@@ -171,6 +171,6 @@ class RazorpayPaymentTest {
                 l.getMovementType() == MovementType.ORDER_CANCELLED_RESTOCK
                         && l.getQuantityChange() == 3
                         && l.getBalanceAfter() == 8));
-        Mockito.verify(valueOps).set("stock:1:SKU-A", "8");
+        Mockito.verify(valueOps).set(Mockito.eq("stock:1:SKU-A"), Mockito.eq("8"), any(java.time.Duration.class));
     }
 }

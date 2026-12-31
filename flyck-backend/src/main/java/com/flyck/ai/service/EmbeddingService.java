@@ -1,48 +1,19 @@
 package com.flyck.ai.service;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import ai.onnxruntime.OrtEnvironment;
-import ai.onnxruntime.OrtSession;
-import lombok.extern.slf4j.Slf4j;
-
 @Service
-@Slf4j
 public class EmbeddingService {
 
     public static final int DIMENSIONS = 384;
 
-    private final OrtEnvironment ortEnv;
-    private final OrtSession ortSession;
-
-    public EmbeddingService(@Value("${flyck.ai.onnx-model-path:}") String onnxModelPath) {
-        OrtEnvironment env = null;
-        OrtSession session = null;
-        if (onnxModelPath != null && !onnxModelPath.isBlank() && Files.exists(Path.of(onnxModelPath))) {
-            try {
-                env = OrtEnvironment.getEnvironment();
-                session = env.createSession(onnxModelPath, new OrtSession.SessionOptions());
-                log.info("Loaded local ONNX embedding model from {}", onnxModelPath);
-            } catch (Exception ex) {
-                log.warn("Could not load ONNX model ({}); using deterministic 384-dim semantic hash embedding.", ex.getMessage());
-            }
-        }
-        this.ortEnv = env;
-        this.ortSession = session;
-    }
-
-    public boolean isOnnxSessionActive() {
-        return ortEnv != null && ortSession != null;
-    }
-
     /**
-     * Generates a normalized 384-dimensional vector compatible with BGE-small / pgvector(384).
+     * Generates a deterministic normalized 384-dimensional hash embedding compatible with pgvector(384).
+     * The unused ONNX runtime dependency was removed in v1.1.0; semantic quality relies on token +
+     * character-trigram features with domain synonym expansion.
      */
     public float[] embed(String text) {
         float[] vec = new float[DIMENSIONS];

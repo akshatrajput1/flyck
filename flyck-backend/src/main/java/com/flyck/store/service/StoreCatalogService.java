@@ -12,9 +12,11 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.flyck.ai.service.PgVectorSearchService;
 import com.flyck.catalog.entity.Product;
 import com.flyck.catalog.entity.Product.DietaryType;
 import com.flyck.catalog.repository.ProductRepository;
+import com.flyck.common.tx.AfterCommit;
 import com.flyck.inventory.entity.InventoryBatch;
 import com.flyck.inventory.entity.StoreInventory;
 import com.flyck.inventory.repository.InventoryBatchRepository;
@@ -25,9 +27,11 @@ import com.flyck.store.entity.DarkStore;
 import com.flyck.store.repository.DarkStoreRepository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class StoreCatalogService {
 
     private final DarkStoreRepository darkStoreRepo;
@@ -36,6 +40,7 @@ public class StoreCatalogService {
     private final InventoryBatchRepository batchRepo;
     private final GeofencingService geofencingService;
     private final StringRedisTemplate redisTemplate;
+    private final PgVectorSearchService vectorSearchService;
 
     @Transactional
     public DarkStore createDarkStore(DarkStore store) {
@@ -52,7 +57,7 @@ public class StoreCatalogService {
 
     @Transactional
     public Product createOrUpdateProduct(Product product) {
-        return productRepo.findBySku(product.getSku())
+        Product saved = productRepo.findBySku(product.getSku())
                 .map(existing -> {
                     existing.setName(product.getName());
                     existing.setBrand(product.getBrand());
@@ -108,6 +113,14 @@ public class StoreCatalogService {
                     return productRepo.save(existing);
                 })
                 .orElseGet(() -> productRepo.save(product));
+        AfterCommit.run(() -> {
+            try {
+                vectorSearchService.upsertProductEmbedding(saved);
+            } catch (RuntimeException ex) {
+                log.warn("Deferred product embedding upsert skipped for SKU {}: {}", saved.getSku(), ex.getMessage());
+            }
+        });
+        return saved;
     }
 
     private record StoreDistance(DarkStore store, double distanceKm) {}

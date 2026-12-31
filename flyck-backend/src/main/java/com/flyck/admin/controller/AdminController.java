@@ -71,7 +71,10 @@ public class AdminController {
     public PurchaseOrder receivePurchaseOrder(@PathVariable String poNumber) {
         PurchaseOrder po = poRepo.findByPoNumber(poNumber)
                 .orElseThrow(() -> new IllegalArgumentException("Purchase Order not found: " + poNumber));
-        int remaining = Math.max(1, po.remainingQty());
+        int remaining = po.remainingQty();
+        if (remaining <= 0) {
+            throw new IllegalStateException("Purchase Order " + poNumber + " is already fully received");
+        }
         replenishmentService.receiveGrn(poNumber, new ReceiveGrnRequest(
                 remaining,
                 LocalDate.now().plusDays(14),

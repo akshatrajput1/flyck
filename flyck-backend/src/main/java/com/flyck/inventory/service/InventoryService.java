@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -43,6 +44,8 @@ public class InventoryService {
     private final StringRedisTemplate redisTemplate;
 
     private static final int HOLD_MINUTES = 5;
+    private static final int SWEEP_BATCH_LIMIT = 50;
+    private static final Duration STOCK_CACHE_TTL = Duration.ofMinutes(10);
 
     @Transactional
     public StoreInventory addOrRestockItem(AddStockRequest req) {
@@ -67,10 +70,7 @@ public class InventoryService {
         item.setRestockStatus(RestockStatus.IDLE);
         StoreInventory saved = inventoryRepo.save(item);
 
-        redisTemplate.opsForValue().set(
-                redisStockKey(req.storeId(), req.sku()),
-                String.valueOf(saved.getAvailableStock())
-        );
+        cacheStockAfterCommit(req.storeId(), req.sku(), saved.getAvailableStock());
 
         recordLedger(req.storeId(), req.sku(), MovementType.RESTOCK_RECEIVED,
                 req.initialStock(), saved.getAvailableStock(), "RESTOCK", "Stock added/received");
@@ -112,10 +112,7 @@ public class InventoryService {
         item.setDamagedStock(item.getDamagedStock() + quantity);
 
         StoreInventory saved = inventoryRepo.save(item);
-        redisTemplate.opsForValue().set(
-                redisStockKey(storeId, sku),
-                String.valueOf(saved.getAvailableStock())
-        );
+        cacheStockAfterCommit(storeId, sku, saved.getAvailableStock());
 
         recordLedger(storeId, sku, MovementType.DAMAGED_REPORTED,
                 -quantity, saved.getAvailableStock(), "DAMAGED", remarks != null ? remarks : "Damaged stock logged");
@@ -183,10 +180,7 @@ public class InventoryService {
                 req.storeId() + ":" + req.quantity(),
                 Duration.ofMinutes(HOLD_MINUTES)
         );
-        redisTemplate.opsForValue().set(
-                redisStockKey(req.storeId(), req.sku()),
-                String.valueOf(item.getAvailableStock())
-        );
+        cacheStockAfterCommit(req.storeId(), req.sku(), item.getAvailableStock());
 
         recordLedger(req.storeId(), req.sku(), MovementType.STOCK_HELD,
                 -req.quantity(), item.getAvailableStock(), req.orderReference(), "Checkout 5-min hold");
@@ -224,10 +218,7 @@ public class InventoryService {
         // Deduct replacement SKU from available shelf stock
         replacementInv.setAvailableStock(replacementInv.getAvailableStock() - quantity);
         inventoryRepo.save(replacementInv);
-        redisTemplate.opsForValue().set(
-                redisStockKey(storeId, replacementSku),
-                String.valueOf(replacementInv.getAvailableStock())
-        );
+        cacheStockAfterCommit(storeId, replacementSku, replacementInv.getAvailableStock());
         recordLedger(storeId, replacementSku, MovementType.SUBSTITUTION_SWAPPED,
                 -quantity, replacementInv.getAvailableStock(), orderReference,
                 "Substituted in place of " + missingSku);
@@ -338,10 +329,7 @@ public class InventoryService {
                             batchRepo.save(batch);
                         });
                     }
-                    redisTemplate.opsForValue().set(
-                            redisStockKey(res.getStoreId(), res.getSku()),
-                            String.valueOf(item.getAvailableStock())
-                    );
+                    cacheStockAfterCommit(res.getStoreId(), res.getSku(), item.getAvailableStock());
                     recordLedger(res.getStoreId(), res.getSku(), MovementType.HOLD_EXPIRED_RELEASED,
                             res.getQuantity(), item.getAvailableStock(), orderReference, reason);
                 }
@@ -375,10 +363,7 @@ public class InventoryService {
                             batchRepo.save(batch);
                         });
                     }
-                    redisTemplate.opsForValue().set(
-                            redisStockKey(res.getStoreId(), res.getSku()),
-                            String.valueOf(item.getAvailableStock())
-                    );
+                    cacheStockAfterCommit(res.getStoreId(), res.getSku(), item.getAvailableStock());
                     recordLedger(res.getStoreId(), res.getSku(), MovementType.ORDER_CANCELLED_RESTOCK,
                             res.getQuantity(), item.getAvailableStock(), orderReference, reason);
                 }
@@ -392,11 +377,8 @@ public class InventoryService {
     @Transactional
     public void releaseExpiredReservations() {
         List<InventoryReservation> expiredList = reservationRepo
-                .findByStatusAndExpiresAtBefore(ReservationStatus.HELD, LocalDateTime.now())
-                .stream()
-                .sorted(Comparator.comparing(InventoryReservation::getStoreId)
-                        .thenComparing(InventoryReservation::getSku))
-                .toList();
+                .findByStatusAndExpiresAtBeforeOrderByStoreIdAscSkuAsc(
+                        ReservationStatus.HELD, LocalDateTime.now(), PageRequest.of(0, SWEEP_BATCH_LIMIT));
 
         for (InventoryReservation res : expiredList) {
             StoreInventory item = inventoryRepo.findByStoreIdAndSkuWithLock(res.getStoreId(), res.getSku())
@@ -414,10 +396,7 @@ public class InventoryService {
                     });
                 }
 
-                redisTemplate.opsForValue().set(
-                        redisStockKey(res.getStoreId(), res.getSku()),
-                        String.valueOf(item.getAvailableStock())
-                );
+                cacheStockAfterCommit(res.getStoreId(), res.getSku(), item.getAvailableStock());
 
                 recordLedger(res.getStoreId(), res.getSku(), MovementType.HOLD_EXPIRED_RELEASED,
                         res.getQuantity(), item.getAvailableStock(), res.getOrderReference(),
@@ -439,7 +418,8 @@ public class InventoryService {
     @Transactional
     public void quarantineExpiredBatches() {
         List<InventoryBatch> expired = batchRepo
-                .findByExpiryDateBeforeAndAvailableQuantityGreaterThan(LocalDate.now(), 0);
+                .findByExpiryDateBeforeAndAvailableQuantityGreaterThanOrderByExpiryDateAsc(
+                        LocalDate.now(), 0, PageRequest.of(0, SWEEP_BATCH_LIMIT));
         if (expired.isEmpty()) {
             return;
         }
@@ -460,10 +440,7 @@ public class InventoryService {
                             item.setAvailableStock(item.getAvailableStock() - deduct);
                             item.setDamagedStock(item.getDamagedStock() + deduct);
                             inventoryRepo.save(item);
-                            redisTemplate.opsForValue().set(
-                                    redisStockKey(item.getStoreId(), item.getSku()),
-                                    String.valueOf(item.getAvailableStock())
-                            );
+                            cacheStockAfterCommit(item.getStoreId(), item.getSku(), item.getAvailableStock());
                         }
                         recordLedger(batch.getStoreId(), batch.getSku(), MovementType.DAMAGED_REPORTED,
                                 -deduct, item.getAvailableStock(), batch.getBatchCode(),
@@ -487,12 +464,33 @@ public class InventoryService {
      */
     public void rollbackRedisHold(String orderReference, Long storeId, String sku) {
         redisTemplate.delete(redisHoldKey(orderReference, sku));
-        inventoryRepo.findByStoreIdAndSku(storeId, sku).ifPresent(item
-                -> redisTemplate.opsForValue().set(
+        inventoryRepo.findByStoreIdAndSku(storeId, sku).ifPresent(item -> {
+            try {
+                redisTemplate.opsForValue().set(
                         redisStockKey(storeId, sku),
-                        String.valueOf(item.getAvailableStock())
-                )
-        );
+                        String.valueOf(item.getAvailableStock()),
+                        STOCK_CACHE_TTL);
+            } catch (Exception ex) {
+                log.debug("Redis stock cache resync skipped for store {} SKU {}: {}", storeId, sku, ex.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Defers Redis stock cache refresh until after the surrounding transaction commits and
+     * applies a bounded TTL so stale values self-heal from PostgreSQL.
+     */
+    private void cacheStockAfterCommit(Long storeId, String sku, int availableStock) {
+        AfterCommit.run(() -> {
+            try {
+                redisTemplate.opsForValue().set(
+                        redisStockKey(storeId, sku),
+                        String.valueOf(availableStock),
+                        STOCK_CACHE_TTL);
+            } catch (Exception ex) {
+                log.debug("Redis stock cache refresh skipped for store {} SKU {}: {}", storeId, sku, ex.getMessage());
+            }
+        });
     }
 
     private void recordLedger(Long storeId, String sku, MovementType type,

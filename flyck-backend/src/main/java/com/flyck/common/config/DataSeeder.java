@@ -62,6 +62,8 @@ public class DataSeeder implements CommandLineRunner {
     private String adminEmail;
     @Value("${flyck.admin.password:}")
     private String adminPassword;
+    @Value("${flyck.seed.catalog:true}")
+    private boolean seedCatalog;
 
     @Override
     public void run(String... args) {
@@ -95,6 +97,10 @@ public class DataSeeder implements CommandLineRunner {
                 String mrp, String price, String bin, boolean bestseller,
                 DietaryType diet, double proteinG, int calories, String allergens,
                 boolean sponsored, String sponsorTag, String desc) {}
+
+        if (!seedCatalog) {
+            return;
+        }
 
         List<SeedSku> items = List.of(
                 new SeedSku("MLK-AMUL-500", "Amul Taaza Toned Milk", "Amul", "Dairy & Bread", "500 ml", "29", "27", "A1-01", true,

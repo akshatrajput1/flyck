@@ -2,6 +2,7 @@ package com.flyck.inventory.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -295,10 +296,21 @@ public class ReplenishmentService {
             throw new IllegalStateException("Purchase Order is already closed: " + po.getStatus());
         }
 
+        int orderedQty = po.getOrderedQuantity() != null ? po.getOrderedQuantity() : 0;
+        int alreadyReceived = po.getReceivedQty() != null ? po.getReceivedQty() : 0;
+        int remainingQty = orderedQty - alreadyReceived;
+        if (remainingQty <= 0) {
+            throw new IllegalStateException("Purchase Order " + poNumber + " has no remaining quantity to receive");
+        }
+        if (req.receivedQty() > remainingQty) {
+            throw new IllegalStateException("Received quantity " + req.receivedQty()
+                    + " exceeds remaining ordered quantity " + remainingQty + " for " + poNumber);
+        }
+
         StoreInventory inv = inventoryRepo.findByStoreIdAndSkuWithLock(po.getStoreId(), po.getSku())
                 .orElseThrow(() -> new IllegalStateException("Store inventory missing for SKU: " + po.getSku()));
 
-        int newReceivedTotal = (po.getReceivedQty() != null ? po.getReceivedQty() : 0) + req.receivedQty();
+        int newReceivedTotal = alreadyReceived + req.receivedQty();
         BigDecimal effectiveCost = req.unitCost() != null ? req.unitCost() : po.getUnitCost();
 
         // Create a fresh FEFO batch row (handling unique (store, sku, expiry_date, ripeness_tag) safely)
@@ -306,6 +318,10 @@ public class ReplenishmentService {
         String batchCode = (req.batchCode() != null && !req.batchCode().isBlank())
                 ? req.batchCode().trim()
                 : "GRN-" + suffix + "-" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+        if (batchRepo.findByStoreIdAndSkuAndBatchCode(po.getStoreId(), po.getSku(), batchCode).isPresent()) {
+            throw new IllegalStateException("Batch code " + batchCode + " already exists for SKU "
+                    + po.getSku() + " in store " + po.getStoreId());
+        }
         long daysOut = Math.max(0, ChronoUnit.DAYS.between(LocalDate.now(), req.expiryDate()));
         String baseTag = (req.ripenessTag() != null && !req.ripenessTag().isBlank())
                 ? req.ripenessTag().trim()
@@ -351,14 +367,17 @@ public class ReplenishmentService {
                 .remarks("GRN batch " + freshBatch.getBatchCode() + " (exp " + req.expiryDate() + ")")
                 .build());
 
-        try {
-            redisTemplate.opsForValue().set(
-                    "stock:" + po.getStoreId() + ":" + po.getSku(),
-                    String.valueOf(savedInv.getAvailableStock())
-            );
-        } catch (Exception ex) {
-            log.debug("Redis cache refresh skipped during GRN: {}", ex.getMessage());
-        }
+        AfterCommit.run(() -> {
+            try {
+                redisTemplate.opsForValue().set(
+                        "stock:" + po.getStoreId() + ":" + po.getSku(),
+                        String.valueOf(savedInv.getAvailableStock()),
+                        Duration.ofMinutes(10)
+                );
+            } catch (Exception ex) {
+                log.debug("Redis cache refresh skipped during GRN: {}", ex.getMessage());
+            }
+        });
 
         // Flip matching restock subscriptions to notified and queue async back-in-stock emails after commit.
         List<RestockSubscription> subs = restockSubRepo
@@ -623,12 +642,14 @@ public class ReplenishmentService {
     }
 
     private void broadcastRestockEvent(RestockEventPayload payload) {
-        try {
-            messagingTemplate.convertAndSend("/topic/stores/" + payload.storeId() + "/inventory", payload);
-            messagingTemplate.convertAndSend("/topic/admin/replenishment", payload);
-        } catch (Exception ex) {
-            log.debug("STOMP restock broadcast skipped: {}", ex.getMessage());
-        }
+        AfterCommit.run(() -> {
+            try {
+                messagingTemplate.convertAndSend("/topic/stores/" + payload.storeId() + "/inventory", payload);
+                messagingTemplate.convertAndSend("/topic/admin/replenishment", payload);
+            } catch (Exception ex) {
+                log.debug("STOMP restock broadcast skipped: {}", ex.getMessage());
+            }
+        });
     }
 
     private Long defaultSupplierId() {

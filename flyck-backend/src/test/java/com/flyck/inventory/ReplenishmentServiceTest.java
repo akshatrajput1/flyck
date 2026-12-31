@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import org.mockito.Mockito;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -180,7 +179,7 @@ class ReplenishmentServiceTest {
         Mockito.verify(batchRepo).save(any(InventoryBatch.class));
         Mockito.verify(ledgerRepo).save(Mockito.argThat((InventoryLedger l) ->
                 l.getMovementType() == MovementType.PURCHASE_RECEIPT && l.getQuantityChange() == 20));
-        Mockito.verify(valueOps).set("stock:1:SKU-MILK", "20");
+        Mockito.verify(valueOps).set(eq("stock:1:SKU-MILK"), eq("20"), any(java.time.Duration.class));
         Mockito.verify(mailService).sendBackInStock("u@flyck.dev", "Amul Milk", "Flyck dark store 1");
     }
 }

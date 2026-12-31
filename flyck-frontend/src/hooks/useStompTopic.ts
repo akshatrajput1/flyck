@@ -128,7 +128,7 @@ export function useTrackingStomp({
   const topicKey = subscriptions.map((s) => s.topic).join("|");
 
   useEffect(() => {
-    const resolvedToken = token ?? readStoredToken();
+    const resolvedToken = readStoredToken() ?? token;
     if (!enabled || !resolvedToken) return;
 
     const activeSubs: StompSubscription[] = [];
@@ -139,7 +139,7 @@ export function useTrackingStomp({
       heartbeatIncoming: 4000,
       heartbeatOutgoing: 4000,
       beforeConnect: () => {
-        const freshToken = token ?? readStoredToken();
+        const freshToken = readStoredToken() ?? token;
         client.connectHeaders = freshToken
           ? { Authorization: `Bearer ${freshToken}` }
           : {};

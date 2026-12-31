@@ -255,13 +255,20 @@ public class ImageForensicsService {
             }
         }
 
+        // NOTE: C2PA manifests are NOT cryptographically verified here, so ASCII marker
+        // substrings are trivially spoofable. Treat them as a weak signal only and never
+        // let substring matches alone cross the high-confidence AI threshold (>= 0.65).
         String rawAscii = new String(bytes, 0, Math.min(bytes.length, 32_768), StandardCharsets.ISO_8859_1).toLowerCase();
         boolean hasAiMarker = rawAscii.contains("c2pa") && (rawAscii.contains("dall-e")
                 || rawAscii.contains("midjourney") || rawAscii.contains("firefly") || rawAscii.contains("genai"));
-        double score = hasAiMarker ? 0.91 : 0.06;
-        return new ProvenanceCheckResult(score, hasAiMarker, "LOCAL_C2PA_HEURISTIC");
+        double score = hasAiMarker ? 0.40 : 0.06;
+        return new ProvenanceCheckResult(score, false, "LOCAL_C2PA_HEURISTIC_UNVERIFIED");
     }
 
+    /**
+     * Remains a heuristic audit only: no ML/vision inference is performed locally. It records
+     * which evidence URLs are present and applies a fixed suspicion penalty by issue type.
+     */
     public MultimodalCheckResult inspectMultimodal4Way(
             String catalogPhotoUrl,
             String packedBagPhotoUrl,

@@ -30,6 +30,7 @@ public class SsrfSafeScraperService {
 
     private static final int MAX_REDIRECTS = 3;
     private static final int MAX_BODY_BYTES = 1_000_000;
+    private static final int MAX_HEADER_BYTES = 16_384;
     private static final int CONNECT_TIMEOUT_MS = 5_000;
     private static final int READ_TIMEOUT_MS = 6_000;
 
@@ -116,6 +117,10 @@ public class SsrfSafeScraperService {
             int b1 = raw[1] & 0xFF;
             // fc00::/7 Unique Local Addresses
             if ((b0 & 0xFE) == 0xFC) {
+                return true;
+            }
+            // fe80::/10 Link-Local Unicast (explicit, independent of JDK heuristics)
+            if (b0 == 0xFE && (b1 & 0xC0) == 0x80) {
                 return true;
             }
             // 2002::/16 6to4 (can embed IPv4 private addresses)
@@ -227,18 +232,28 @@ public class SsrfSafeScraperService {
         ByteArrayOutputStream raw = new ByteArrayOutputStream();
         byte[] buf = new byte[4096];
         int total = 0;
+        int headerEnd = -1;
         int n;
         while ((n = in.read(buf)) != -1) {
             total += n;
-            if (total > MAX_BODY_BYTES + 16_384) {
+            if (total > MAX_BODY_BYTES + MAX_HEADER_BYTES) {
                 throw new IOException("Response exceeds maximum allowed size");
             }
             raw.write(buf, 0, n);
+            if (headerEnd < 0) {
+                headerEnd = findHeaderEnd(raw.toByteArray());
+                if (headerEnd < 0 && total > MAX_HEADER_BYTES) {
+                    throw new IOException("HTTP response headers exceed maximum allowed size");
+                }
+            }
         }
         byte[] bytes = raw.toByteArray();
-        int split = findHeaderEnd(bytes);
+        int split = headerEnd >= 0 ? headerEnd : findHeaderEnd(bytes);
         if (split < 0) {
             throw new IOException("Malformed HTTP response");
+        }
+        if (split > MAX_HEADER_BYTES) {
+            throw new IOException("HTTP response headers exceed maximum allowed size");
         }
         String headerText = new String(bytes, 0, split, StandardCharsets.ISO_8859_1);
         String[] lines = headerText.split("\r\n");

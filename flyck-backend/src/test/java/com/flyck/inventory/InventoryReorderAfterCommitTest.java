@@ -141,8 +141,8 @@ class InventoryReorderAfterCommitTest {
                 .availableQuantity(4).reservedQuantity(0)
                 .unitCost(BigDecimal.TEN)
                 .build();
-        Mockito.when(fx.batchRepo.findByExpiryDateBeforeAndAvailableQuantityGreaterThan(
-                Mockito.any(LocalDate.class), Mockito.eq(0))).thenReturn(List.of(expired));
+        Mockito.when(fx.batchRepo.findByExpiryDateBeforeAndAvailableQuantityGreaterThanOrderByExpiryDateAsc(
+                Mockito.any(LocalDate.class), Mockito.eq(0), Mockito.any())).thenReturn(List.of(expired));
         TransactionSynchronizationManager.initSynchronization();
 
         fx.service.quarantineExpiredBatches();

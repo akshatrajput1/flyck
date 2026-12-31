@@ -3,6 +3,7 @@ package com.flyck.realtime.service;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 
+import com.flyck.common.tx.AfterCommit;
 import com.flyck.order.entity.Order;
 import com.flyck.order.entity.Order.OrderStatus;
 import com.flyck.order.entity.Order.PaymentStatus;
@@ -37,17 +38,23 @@ public class OrderEventPublisher {
                 order.getUpdatedAt() != null ? order.getUpdatedAt().toString() : ""
         );
 
-        // Customer live order tracker
-        messagingTemplate.convertAndSend("/topic/orders/" + order.getOrderReference(), event);
+        String orderReference = order.getOrderReference();
+        Long storeId = order.getStoreId();
+        // Defer broadcasts until the surrounding transaction commits so subscribers
+        // never observe state that later rolls back.
+        AfterCommit.run(() -> {
+            // Customer live order tracker
+            messagingTemplate.convertAndSend("/topic/orders/" + orderReference, event);
 
-        // Dark Store Picker live queue
-        messagingTemplate.convertAndSend("/topic/stores/" + order.getStoreId() + "/orders", event);
+            // Dark Store Picker live queue
+            messagingTemplate.convertAndSend("/topic/stores/" + storeId + "/orders", event);
+        });
     }
 
     public void publishRiderLocation(RiderLocationEvent event) {
-        messagingTemplate.convertAndSend(
+        AfterCommit.run(() -> messagingTemplate.convertAndSend(
                 "/topic/orders/" + event.orderReference() + "/location",
                 event
-        );
+        ));
     }
 }

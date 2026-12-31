@@ -10,8 +10,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.flyck.auth.entity.RiderProfile;
@@ -22,6 +22,9 @@ import com.flyck.order.service.OrderService;
 import com.flyck.store.entity.DarkStore;
 import com.flyck.store.repository.DarkStoreRepository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 
 @RestController
@@ -68,13 +71,16 @@ public class RiderOrderController {
         return ResponseEntity.ok(RiderOrderResponse.from(order, store));
     }
 
+    public record DeliveryConfirmationRequest(
+            @NotBlank @Size(max = 12) String otp,
+            @Size(max = 256) String deliveryPhotoKey) {}
+
     @PostMapping("/orders/{orderRef}/deliver")
     public ResponseEntity<RiderOrderResponse> confirmDelivery(
             @PathVariable String orderRef,
-            @RequestParam String otp,
-            @RequestParam(required = false) String deliveryPhotoKey,
+            @Valid @RequestBody DeliveryConfirmationRequest req,
             @RequestAttribute("userId") Long riderId) {
-        Order order = orderService.markDelivered(orderRef, riderId, otp, deliveryPhotoKey);
+        Order order = orderService.markDelivered(orderRef, riderId, req.otp(), req.deliveryPhotoKey());
         DarkStore store = storeRepo.findById(order.getStoreId()).orElse(null);
         return ResponseEntity.ok(RiderOrderResponse.from(order, store));
     }

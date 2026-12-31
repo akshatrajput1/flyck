@@ -36,6 +36,9 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     // under its own short REQUIRES_NEW transaction before any state change.
     List<Order> findByStatusAndCreatedAtBefore(OrderStatus status, LocalDateTime cutoff);
 
+    // Candidate lookup for the stranded-PACKED sweep; each order is locked in its own REQUIRES_NEW tx.
+    List<Order> findByStatusAndRiderIdIsNullOrderByCreatedAtAsc(OrderStatus status, Pageable pageable);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM Order o WHERE o.orderReference = :ref")
     Optional<Order> lockByOrderReference(@Param("ref") String ref);

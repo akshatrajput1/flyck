@@ -15,6 +15,8 @@ import java.util.stream.Collectors;
 
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.flyck.cart.dto.BillPreviewDto;
 import com.flyck.cart.dto.CartQuote;
@@ -28,9 +30,11 @@ import com.flyck.inventory.repository.StoreInventoryRepository;
 import com.google.gson.Gson;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class PricingEngineService {
 
     private static final Duration QUOTE_TTL = Duration.ofMinutes(10);
@@ -158,16 +162,49 @@ public class PricingEngineService {
     }
 
     public CartQuote validateAndConsumeQuote(String quoteId, Long customerId) {
-        CartQuote quote = getQuote(quoteId)
-                .orElseThrow(() -> new IllegalStateException("Price quote expired or invalid. Please refresh your quote."));
+        if (quoteId == null || quoteId.isBlank()) {
+            throw new IllegalStateException("Price quote expired or invalid. Please refresh your quote.");
+        }
+        String key = QUOTE_PREFIX + quoteId.trim();
+        // Atomic GETDEL guarantees a quote can be consumed by at most one checkout attempt.
+        String raw = redisTemplate.opsForValue().getAndDelete(key);
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalStateException("Price quote expired or invalid. Please refresh your quote.");
+        }
+        CartQuote quote = gson.fromJson(raw, CartQuote.class);
+        if (quote == null) {
+            throw new IllegalStateException("Price quote expired or invalid. Please refresh your quote.");
+        }
         if (!customerId.equals(quote.customerId())) {
+            restoreQuote(key, raw, quote);
             throw new IllegalStateException("Quote does not belong to this customer");
         }
         if (Instant.now().isAfter(Instant.parse(quote.expiresAtIso()))) {
-            redisTemplate.delete(QUOTE_PREFIX + quoteId);
             throw new IllegalStateException("Price quote expired after 10 minutes. Please re-lock your cart.");
         }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                        restoreQuote(key, raw, quote);
+                    }
+                }
+            });
+        }
         return quote;
+    }
+
+    private void restoreQuote(String key, String raw, CartQuote quote) {
+        try {
+            long remainingMillis = Duration.between(Instant.now(), Instant.parse(quote.expiresAtIso())).toMillis();
+            if (remainingMillis <= 0) {
+                return;
+            }
+            redisTemplate.opsForValue().set(key, raw, Duration.ofMillis(remainingMillis));
+        } catch (Exception ex) {
+            log.debug("Unable to restore consumed quote {}: {}", quote.quoteId(), ex.getMessage());
+        }
     }
 
     public void releaseQuoteLocks(CartQuote quote) {

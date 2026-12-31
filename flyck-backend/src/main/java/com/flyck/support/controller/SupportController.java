@@ -390,7 +390,7 @@ public class SupportController {
             // Dispatch only after the DB transaction commits; gateway failures never roll back the ticket.
             AfterCommit.run(() -> dispatchStagedRefundQuietly(refundId));
         }
-        publishTicketEvent("TICKET_RESOLVED", saved);
+        AfterCommit.run(() -> publishTicketEvent("TICKET_RESOLVED", saved));
         return saved;
     }
 

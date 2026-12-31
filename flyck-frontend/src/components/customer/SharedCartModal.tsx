@@ -11,6 +11,7 @@ interface SharedCartModalProps {
   catalog: StoreCatalogItem[];
   deliveryAddress: string;
   coords: { lat: number; lng: number };
+  demoPaymentsEnabled?: boolean;
   onClose: () => void;
   onOrderCommitted: () => void;
 }
@@ -21,6 +22,7 @@ export default function SharedCartModal({
   catalog,
   deliveryAddress,
   coords,
+  demoPaymentsEnabled = false,
   onClose,
   onOrderCommitted,
 }: SharedCartModalProps) {
@@ -118,6 +120,12 @@ export default function SharedCartModal({
 
   const payMyShare = async () => {
     if (!session) return;
+    if (!demoPaymentsEnabled) {
+      setError(
+        "Share payment confirmation is disabled in this deployment. Split payments settle via the payment gateway webhook.",
+      );
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -322,14 +330,20 @@ export default function SharedCartModal({
                   </div>
                 ))}
                 {session.status === "PAYMENT_LOCKED" && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void payMyShare()}
-                    className="w-full h-11 rounded-full apple-btn-primary font-semibold cursor-pointer"
-                  >
-                    Pay my share
-                  </button>
+                  demoPaymentsEnabled ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void payMyShare()}
+                      className="w-full h-11 rounded-full apple-btn-primary font-semibold cursor-pointer"
+                    >
+                      Pay my share
+                    </button>
+                  ) : (
+                    <div className="p-3 rounded-[12px] bg-[var(--flyck-studio)] text-[var(--flyck-text-secondary)] font-medium">
+                      Share payment confirmation is disabled in this deployment. Split payments settle via the payment gateway webhook.
+                    </div>
+                  )
                 )}
                 {session.status === "SETTLED" && (
                   <div className="p-3 rounded-[12px] bg-[var(--flyck-accent-soft)] text-[var(--flyck-accent-text)] font-semibold flex items-center gap-2">

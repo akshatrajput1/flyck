@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 
@@ -22,7 +23,8 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
     List<InventoryReservation> findByOrderReferenceAndStatus(String orderReference, ReservationStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    List<InventoryReservation> findByStatusAndExpiresAtBefore(ReservationStatus status, LocalDateTime now);
+    List<InventoryReservation> findByStatusAndExpiresAtBeforeOrderByStoreIdAscSkuAsc(
+            ReservationStatus status, LocalDateTime now, Pageable pageable);
 
     long countByStatus(ReservationStatus status);
 }

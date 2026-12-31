@@ -54,8 +54,8 @@ public class FlyckMailService {
 
     @Async("flyckMailExecutor")
     public void sendPasswordReset(String to, String rawToken) {
-        // The raw token is intentionally only in the message body (logged by the dev sink
-        // outside prod, or sent over SMTP). Error logs below never include body text.
+        // The raw token is intentionally only in the message body (redacted by the dev sink
+        // by default, or sent over SMTP). Error logs below never include body text.
         send("PASSWORD_RESET", to, "Reset your Flyck password",
                 "Use this single-use reset token within 30 minutes. It will not be shown again in the app.\n\n"
                         + rawToken);

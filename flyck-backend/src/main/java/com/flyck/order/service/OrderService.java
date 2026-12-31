@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -31,6 +32,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.flyck.auth.entity.RiderProfile;
@@ -91,6 +94,8 @@ public class OrderService {
     private static final String RIDERS_GEO_KEY = "riders:geo";
     private static final String WEBHOOK_IDEMP_PREFIX = "webhook:idemp:";
     private static final String CHECKOUT_IDEMP_PREFIX = "checkout:idemp:";
+    private static final String CHECKOUT_IDEMP_PENDING = "__PENDING__";
+    private static final Duration CHECKOUT_IDEMP_TTL = Duration.ofMinutes(15);
 
     private final OrderRepository orderRepo;
     private final ProcessedWebhookEventRepository webhookEventRepo;
@@ -121,13 +126,66 @@ public class OrderService {
 
     @Transactional
     public Order checkout(Long customerId, CheckoutRequest req, String idempotencyKey) {
+        String idempKey = null;
+        AtomicReference<String> idempOrderRef = null;
+        boolean idempSyncRegistered = false;
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
-            String existingRef = redisTemplate.opsForValue().get(CHECKOUT_IDEMP_PREFIX + customerId + ":" + idempotencyKey.trim());
-            if (existingRef != null) {
-                Optional<Order> existingOrder = orderRepo.findByOrderReference(existingRef);
+            String key = CHECKOUT_IDEMP_PREFIX + customerId + ":" + idempotencyKey.trim();
+            for (int attempt = 0; attempt < 2 && idempKey == null; attempt++) {
+                Boolean claimed = redisTemplate.opsForValue()
+                        .setIfAbsent(key, CHECKOUT_IDEMP_PENDING, CHECKOUT_IDEMP_TTL);
+                if (Boolean.TRUE.equals(claimed)) {
+                    idempKey = key;
+                    idempOrderRef = new AtomicReference<>();
+                    break;
+                }
+                String existing = redisTemplate.opsForValue().get(key);
+                if (existing == null || existing.isBlank()) {
+                    continue;
+                }
+                if (CHECKOUT_IDEMP_PENDING.equals(existing)) {
+                    throw new IllegalStateException("A checkout with this Idempotency-Key is already in progress; retry shortly");
+                }
+                Optional<Order> existingOrder = orderRepo.findByOrderReference(existing);
                 if (existingOrder.isPresent()) {
                     return existingOrder.get();
                 }
+                // Stale mapping to a missing order; clear and re-claim.
+                redisTemplate.delete(key);
+            }
+            if (idempKey == null) {
+                throw new IllegalStateException("Unable to claim checkout idempotency key; retry shortly");
+            }
+            final String claimedKey = idempKey;
+            final AtomicReference<String> claimedRef = idempOrderRef;
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                idempSyncRegistered = true;
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        try {
+                            String orderRef = claimedRef.get();
+                            if (orderRef != null && !orderRef.isBlank()) {
+                                redisTemplate.opsForValue().set(claimedKey, orderRef, CHECKOUT_IDEMP_TTL);
+                            } else {
+                                redisTemplate.delete(claimedKey);
+                            }
+                        } catch (Exception ex) {
+                            log.warn("Failed to finalize checkout idempotency key {}: {}", claimedKey, ex.getMessage());
+                        }
+                    }
+
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                            try {
+                                redisTemplate.delete(claimedKey);
+                            } catch (Exception ex) {
+                                log.debug("Failed to release checkout idempotency key {} on rollback: {}", claimedKey, ex.getMessage());
+                            }
+                        }
+                    }
+                });
             }
         }
 
@@ -297,12 +355,15 @@ public class OrderService {
             pricingEngineService.releaseQuoteLocks(lockedQuote);
         }
 
-        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
-            redisTemplate.opsForValue().set(
-                    CHECKOUT_IDEMP_PREFIX + customerId + ":" + idempotencyKey.trim(),
-                    savedOrder.getOrderReference(),
-                    Duration.ofMinutes(15)
-            );
+        if (idempKey != null) {
+            idempOrderRef.set(savedOrder.getOrderReference());
+            if (!idempSyncRegistered) {
+                redisTemplate.opsForValue().set(
+                        idempKey,
+                        savedOrder.getOrderReference(),
+                        CHECKOUT_IDEMP_TTL
+                );
+            }
         }
 
         if (savedOrder.getStatus() == OrderStatus.PLACED) {
@@ -940,15 +1001,31 @@ public class OrderService {
     }
 
     @Scheduled(fixedDelay = 15000)
-    @Transactional
     public void recoverStrandedPackedOrders() {
-        List<Order> strandedOrders = orderRepo.lockOldestUnassignedPackedOrder(PageRequest.of(0, 10));
-        for (Order order : strandedOrders) {
-            if (!assignAvailableRiderToOrder(order)) {
-                break;
+        List<Order> candidates = orderRepo.findByStatusAndRiderIdIsNullOrderByCreatedAtAsc(
+                OrderStatus.PACKED, PageRequest.of(0, 10));
+        for (Order candidate : candidates) {
+            String orderRef = candidate.getOrderReference();
+            try {
+                Integer outcome = requiresNewTransactionTemplate.execute(status -> {
+                    Order order = orderRepo.lockByOrderReference(orderRef).orElse(null);
+                    if (order == null || order.getStatus() != OrderStatus.PACKED || order.getRiderId() != null) {
+                        return -1; // already handled or no longer eligible; continue sweep
+                    }
+                    if (!assignAvailableRiderToOrder(order)) {
+                        return 0; // no available rider; stop sweeping this tick
+                    }
+                    Order saved = orderRepo.save(order);
+                    eventPublisher.publishOrderUpdate(saved);
+                    return 1;
+                });
+                if (outcome != null && outcome == 0) {
+                    break;
+                }
+            } catch (RuntimeException ex) {
+                // Isolate lock (NOWAIT/lock_timeout) failures per order so one collision never aborts the sweep.
+                log.warn("Skipping stranded packed order {} after recovery failure: {}", orderRef, ex.getMessage());
             }
-            Order saved = orderRepo.save(order);
-            eventPublisher.publishOrderUpdate(saved);
         }
     }
 
@@ -1091,7 +1168,12 @@ public class OrderService {
         }
 
         List<InventoryBatch> batches = batchRepo.findByStoreIdAndSkuOrderByExpiryDateAsc(order.getStoreId(), item.getSku());
-        boolean matched = batches.isEmpty() || batches.stream()
+        if (batches.isEmpty()) {
+            // Never accept an arbitrary batch code when the SKU has no real batch records.
+            throw new IllegalStateException("No dark-store batch records exist for " + item.getSku()
+                    + "; batch verification cannot be completed");
+        }
+        boolean matched = batches.stream()
                 .anyMatch(b -> b.getBatchCode().equalsIgnoreCase(normalized));
         if (!matched) {
             throw new IllegalArgumentException("Batch code " + normalized + " does not match dark-store batch records for " + item.getSku());
@@ -1106,8 +1188,7 @@ public class OrderService {
 
     @Transactional
     public Order toggleItemPicked(String orderRef, Long itemId, Long pickerStoreId) {
-        orderRepo.lockByOrderReference(orderRef);
-        Order order = getValidatedStoreOrder(orderRef, pickerStoreId);
+        Order order = getValidatedLockedStoreOrder(orderRef, pickerStoreId);
         if (order.getStatus() != OrderStatus.PICKING) {
             throw new IllegalStateException("Start picking before checking off items");
         }
@@ -1131,8 +1212,7 @@ public class OrderService {
             Long pickerStoreId,
             String replacementSku,
             boolean refundUnavailable) {
-        orderRepo.lockByOrderReference(orderRef);
-        Order order = getValidatedStoreOrder(orderRef, pickerStoreId);
+        Order order = getValidatedLockedStoreOrder(orderRef, pickerStoreId);
         if (order.getStatus() != OrderStatus.PICKING) {
             throw new IllegalStateException("Order must be in PICKING state to substitute or refund items");
         }

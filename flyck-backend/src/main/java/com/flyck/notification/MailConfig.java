@@ -18,7 +18,8 @@ public class MailConfig {
             @Value("${flyck.mail.username:}") String username,
             @Value("${flyck.mail.password:}") String password,
             @Value("${flyck.mail.from:noreply@flyck.local}") String from,
-            @Value("${flyck.mail.starttls:true}") boolean starttls) {
+            @Value("${flyck.mail.starttls:true}") boolean starttls,
+            @Value("${flyck.mail.dev-log-raw-bodies:false}") boolean devLogRawBodies) {
         if (host != null && !host.isBlank()) {
             JavaMailSenderImpl sender = new JavaMailSenderImpl();
             sender.setHost(host);
@@ -37,6 +38,6 @@ public class MailConfig {
         if (environment.acceptsProfiles(Profiles.of("prod", "production"))) {
             return new ProdFailClosedMail();
         }
-        return new DevLogMailSink();
+        return new DevLogMailSink(devLogRawBodies);
     }
 }

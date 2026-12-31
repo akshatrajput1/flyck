@@ -76,4 +76,29 @@ class SharedCartCheckoutGuardTest {
                 Mockito.anyString(),
                 Mockito.eq(Duration.ofSeconds(20)));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void confirmVerifiedMemberShareFailsClosedWhenRedisLockErrors() {
+        StringRedisTemplate redis = Mockito.mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = Mockito.mock(ValueOperations.class);
+        Mockito.when(redis.opsForValue()).thenReturn(ops);
+        Mockito.when(ops.setIfAbsent(
+                        Mockito.anyString(), Mockito.anyString(), Mockito.any(Duration.class)))
+                .thenThrow(new org.springframework.data.redis.RedisConnectionFailureException("redis down"));
+
+        SharedCartService service = new SharedCartService(
+                redis,
+                Mockito.mock(UserRepository.class),
+                Mockito.mock(ProductRepository.class),
+                Mockito.mock(StoreInventoryRepository.class),
+                Mockito.mock(PricingEngineService.class),
+                Mockito.mock(OrderService.class),
+                Mockito.mock(SimpMessagingTemplate.class));
+
+        assertThatThrownBy(() -> service.confirmVerifiedMemberShare(
+                "SC-REDIS-DOWN", 2L, "Shared address", 26.8, 80.9))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("cannot be serialized");
+    }
 }

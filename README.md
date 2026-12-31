@@ -33,7 +33,7 @@ flowchart LR
     end
 
     subgraph Data["Data & Storage"]
-        PG[("PostgreSQL 16<br/>pgvector + Flyway V1→V11")]
+        PG[("PostgreSQL 16<br/>pgvector + Flyway V1→V12")]
         RD[("Redis 7<br/>holds, idempotency, rate limits, OTP locks")]
         MED["Media Storage<br/>local dev adapter / Cloudflare R2"]
     end
@@ -110,7 +110,7 @@ flyck-backend/          Spring Boot 4.2 API (Java 21, Maven wrapper)
     admin/ ai/ auth/ cart/ catalog/ common/ inventory/ notification/
     order/ payment/ picker/ promo/ realtime/ sharedcart/ storage/
     store/ support/ wishlist/
-  src/main/resources/db/migration/   Flyway V1 → V11
+  src/main/resources/db/migration/   Flyway V1 → V12
   src/test/java/com/flyck/           JUnit tests (unit + slice)
   docker-compose.yml                 Dev Postgres (pgvector) + Redis
   docker-compose.prod.yml            Prod override (fail-closed secrets, Nginx)
@@ -140,6 +140,7 @@ e2e-artifacts/          Local audit scripts and screenshots (gitignored)
 | V9 | Password reset tokens |
 | V10 | AI support agent & policy KB (pgvector) |
 | V11 | Inventory batch clearance markdown (`clearance_discount_pct` 5–50 check) |
+| V12 | Performance indexes (`IF NOT EXISTS`) for hot order/payment/inventory/support queries + HNSW `vector_cosine_ops` index on `product_embeddings` (graceful `EXCEPTION` fallback) |
 
 Flyway runs automatically in `prod` (`ddl-auto: validate`); in local `dev` Flyway is opt-in (`FLYCK_FLYWAY_ENABLED`).
 
@@ -153,9 +154,9 @@ Flyway runs automatically in `prod` (`ddl-auto: validate`); in local `dev` Flywa
 | Online payments | **Razorpay Test Mode** | No live money movement. COD works locally without keys; `RazorpayConfig` refuses to start in `prod` with `FLYCK_PAYMENTS_PROVIDER=razorpay` and missing keys. |
 | Legacy payment webhook | **Hardened, retained** | `/api/v1/orders/webhook/payment` kept for demo/legacy use with HMAC + 300 s skew in `prod`; Redis idempotency written only after commit and captured payments routed through `PaymentService`. |
 | AI provider | **Optional** | Works with deterministic fallback when `GROQ_API_KEY`/`GEMINI_API_KEY` are unset; 429/error responses degrade to fallback. |
-| `ImageForensicsService.inspectMultimodal4Way` | **Heuristic stub** | Deterministic 4-way evidence-presence summary with a fixed risk penalty — it does not call a vision model even when a Gemini key is present. EXIF, pHash and local C2PA heuristics are real local checks; Sightengine is optional. |
+| `ImageForensicsService.inspectMultimodal4Way` | **Heuristic stub** | Deterministic 4-way evidence-presence summary with a fixed risk penalty — it does not call a vision model even when a Gemini key is present. EXIF, pHash and local C2PA checks are real local checks; the local C2PA marker check is an unverified ASCII heuristic (capped at 0.40, never flags tampering on its own) — Sightengine is optional. |
 | Shared-cart synthetic `SPLIT-` paid checkout | **Blocked in prod** | `SharedCartCheckoutGuard` rejects synthetic `SPLIT-` paid checkouts in `prod`/`production` (dev/demo only, never collects money). |
-| Transactional email | **Optional SMTP** | Dev uses `DevLogMailSink`; in `prod` without `SMTP_HOST`, `ProdFailClosedMail` logs an error and fails sends closed. |
+| Transactional email | **Optional SMTP** | Dev uses `DevLogMailSink`; in `prod` without `SMTP_HOST`, `ProdFailClosedMail` logs an error and fails sends closed. The dev sink redacts password-reset tokens by default (`FLYCK_MAIL_DEV_LOG_RAW_BODIES=true` opts in to raw bodies for local debugging). |
 | Media storage | **Local dev / optional R2** | Local disk adapter by default; Cloudflare R2 (S3 SDK) when configured. |
 | Routing / maps | **OSRM + Leaflet** | Uses public OSRM demo server; falls back to straight-line interpolation if unreachable. OSM tiles rendered via Leaflet. |
 | Policy / trust pages | **Academic demo** | C-DAC demonstration text only; no legal entity, address, or binding terms claimed. |
@@ -172,17 +173,17 @@ Copy `flyck-backend/.env.example` to `flyck-backend/.env` and fill values (never
 | `SPRING_PROFILES_ACTIVE` | `dev` or `prod` | `prod` |
 | `FLYCK_DEMO` | Seeded demo users/store (blocked in prod) | `false` |
 | `FLYCK_CORS_ALLOWED_ORIGINS` | Explicit CORS allow-list | yes |
-| `FLYCK_SEED_CATALOG` | Seed catalog on startup | `false` |
+| `FLYCK_SEED_CATALOG` | Seed demo catalog SKUs + `WELCOME50` coupon on startup (`false` skips to minimal bootstrap/`ADMIN_*` only) | `false` |
 | `FLYCK_AUTO_FULFILL_POS`, `FLYCK_AUTO_FULFILL_POS_STEP_SECONDS` | Dev PO auto-fulfill simulator | `false` |
 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL JDBC | yes |
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | Redis | password yes |
 | `JWT_SECRET`, `JWT_EXPIRATION_MS`, `JWT_REFRESH_EXPIRATION_MS` | Token signing (base64 32+ bytes) | yes |
 | `PAYMENT_WEBHOOK_SECRET`, `PAYMENT_WEBHOOK_MAX_SKEW_SECONDS` | Legacy webhook HMAC | yes |
 | `FLYCK_PAYMENTS_PROVIDER`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_BASE_URL` | Razorpay Test Mode | yes (if provider=razorpay) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_STARTTLS` | Transactional email | recommended |
-| `MEDIA_SIGNING_SECRET`, `MEDIA_PUBLIC_ORIGIN`, `FLYCK_LOCAL_STORAGE_DIR` | Signed media URLs & uploads dir | signing secret yes |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_STARTTLS`, `FLYCK_MAIL_DEV_LOG_RAW_BODIES` | Transactional email (raw dev log bodies opt-in, default `false`) | recommended |
+| `MEDIA_SIGNING_SECRET`, `MEDIA_PUBLIC_BASE_URL`, `MEDIA_PUBLIC_ORIGIN`, `FLYCK_LOCAL_STORAGE_DIR` | Signed media URLs, public base URL & uploads dir | signing secret yes |
 | `R2_ENDPOINT`, `R2_ACCESS_KEY`, `R2_SECRET_KEY`, `R2_BUCKET`, `R2_PUBLIC_BASE_URL` | Optional Cloudflare R2 | no |
-| `GROQ_API_KEY`, `GROQ_MODEL` (`openai/gpt-oss-20b`), `GEMINI_API_KEY` | Optional LLM providers | no |
+| `GROQ_API_KEY`, `GROQ_MODEL` (`openai/gpt-oss-20b`), `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional LLM providers | no |
 | `SIGHTENGINE_API_USER`, `SIGHTENGINE_API_SECRET` | Optional C2PA/provenance provider | no |
 | `OSRM_BASE_URL` | Routing server | no |
 | `FLYCK_METRICS_SCRAPE_TOKEN` | Shared token for Prometheus scrape | optional |
@@ -238,7 +239,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
 - Frontend: `http://localhost:80` (Nginx → backend `/api/` + `/ws/`).
 - Postgres/Redis are not exposed to the host.
-- Flyway migrates `V1 → V11` automatically; Hibernate validates the schema.
+- Flyway migrates `V1 → V12` automatically; Hibernate validates the schema.
 
 ### Optional monitoring stack (Prometheus + Grafana)
 
@@ -269,19 +270,32 @@ npx tsc --noEmit
 npm run build
 ```
 
+GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the backend tests against hermetic `pgvector/pgvector:pg16` + `redis:7-alpine` service containers (`FLYCK_FLYWAY_ENABLED=true`, `FLYCK_SEED_CATALOG=false`) and the frontend type-check, build, and `dist/` leak scan on every push to `main` and pull request.
+
+### v1.1.0 (P1 integrity, performance & CI) notes
+
+- **`V12__perf_indexes.sql`**: additive, idempotent indexes for hot lookups (`orders`, `order_items`, `payment_transactions`, `payment_refunds`, `inventory_ledger`, `store_inventory`, `support_tickets`) plus an HNSW `vector_cosine_ops` index on `product_embeddings` with a graceful fallback if pgvector lacks HNSW support.
+- **Integrity**: GRN rejects over-receipt and duplicate batch codes (`409`); admin PO receive no longer clamps `Math.max(1, remaining)`; `verifyItemBatch` requires matching real batch records; stranded packed-order recovery isolates each order in its own `REQUIRES_NEW` transaction; expired reservation/batch sweeps are batched.
+- **Checkout & shared cart**: price quotes are consumed atomically (`GETDEL`, restored on rollback), checkout `Idempotency-Key` is claimed with `SET NX PX` and reused across retries of unchanged cart state; shared-cart `/pay-share` is disabled with an honest message when demo payments are off; commit lock fails closed on Redis errors.
+- **Post-commit consistency**: STOMP broadcasts and `stock:{store}:{sku}` cache writes are deferred via `AfterCommit`; stock cache entries carry a 10-minute TTL.
+- **Security & transport**: rider delivery OTP/photo key moved from query params to a validated JSON body; SSRF guard blocks IPv6 `fe80::/10` and caps response headers; STOMP rider pings require `RIDER` role, assigned order, and are throttled per rider (1 / 2 s); `DataSeeder` gates demo catalog + `WELCOME50` behind `FLYCK_SEED_CATALOG`; `DevLogMailSink` redacts password-reset tokens by default; local C2PA ASCII heuristic cannot flag provenance on its own.
+- **Dependencies**: removed unused `onnxruntime` and redundant explicit `spring-security-web`; `*.sh` files pinned to LF via `.gitattributes`.
+
 ### Verified release results (CP7 gate)
 
 | Gate | Result |
 |---|---|
-| Backend ``.\mvnw.cmd test package`` | **98 tests, 0 failures, 0 errors, 0 skipped** (22 test classes) — BUILD SUCCESS |
+| Backend ``.\mvnw.cmd test package`` | **143 tests, 0 failures, 0 errors, 0 skipped** (31 test classes) — BUILD SUCCESS (v1.1.0 P1 gate) |
 | Frontend `npx tsc --noEmit` | exit 0 |
 | Frontend `npm run build` | exit 0 (`dist/` built) |
 | `dist/` secret/localhost leak scan | 0 hits across 16 patterns |
 | Live browser audit (dev, headless Chrome/CDP) | **19/19 checks passed**, 0 console errors, 0 page errors, 0 unexpected 4xx/5xx |
 | Responsive Light/Dark matrix | 8/8 passed (`375×812`, `390×844`, `768×1024`, `1440×900`; Light `#F2F4F1`, Dark `#1C1D20`; no horizontal overflow) |
-| Fresh empty-DB `prod` boot | Flyway validated 11 migrations, applied `V1 → V11`, second boot re-validated + `ddl-auto: validate`, `/api/v1/health` → `postgres: UP, redis: UP, demoPaymentsEnabled: false` |
+| Fresh empty-DB `prod` boot | Flyway validated 12 migrations, applied `V1 → V12`, second boot re-validated + `ddl-auto: validate`, `/api/v1/health` → `postgres: UP, redis: UP, demoPaymentsEnabled: false` |
 | `DemoModeProdGuard` | refuses to start `prod` with `FLYCK_AUTO_FULFILL_POS=true` (`IllegalStateException`) |
 | Docker images | `flyck-backend:latest` runs as `uid=100(flyck)`; `flyck-frontend:latest` runs as `uid=101(nginx)`; Nginx CSP verified (Checkout.js, OSM tiles, `MEDIA_PUBLIC_ORIGIN` substitution, `/api/`, `/ws/`) |
 | Live audit caveats | Headless Chrome did not persist the browser download file; the invoice was verified via `GET /api/v1/orders/{ref}/invoice.pdf` → `200 application/pdf` (`%PDF-`). Razorpay/Groq/SMTP paths were exercised via unit tests and deterministic fallback (keys unset in local dev). |
 
 Focused CP7 test classes (all passing): `LegacyWebhookHardeningTest` (3), `ClearanceMarkdownTest` (5), `PackSizeQueryParserTest` (4), `FlyckMetricsTest` (2), `MetricsScrapeAuthFilterTest` (2), `SupportPolicyEmbeddingBackfillTest` (3), `OrderOtpRegenerationControllerTest` (3), `InventoryReorderAfterCommitTest` (3), `SupportPhotoClaimTriageTest` (3).
+
+P1 (`v1.1.0`) regression classes added: `P1InventoryAdminIntegrityTest` (5), `P1QuoteConsumptionTest` (3), `OrderP1IntegrityTest` (6), `SsrfLinkLocalP1Test` (3), `LiveOpsStompPingGuardTest` (4), `PaymentWebhookLockLiveTest` (2 live PostgreSQL nested-`REQUIRES_NEW` checks), plus added cases in `SharedCartCheckoutGuardTest` and `FlyckMailServiceTest`.

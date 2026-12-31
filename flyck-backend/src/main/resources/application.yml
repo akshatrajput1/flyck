@@ -69,6 +69,7 @@ flyck:
     password: ${SMTP_PASSWORD:}
     from: ${SMTP_FROM:noreply@flyck.local}
     starttls: ${SMTP_STARTTLS:true}
+    dev-log-raw-bodies: ${FLYCK_MAIL_DEV_LOG_RAW_BODIES:false}
   payment:
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
     webhook-max-skew-seconds: ${PAYMENT_WEBHOOK_MAX_SKEW_SECONDS:300}

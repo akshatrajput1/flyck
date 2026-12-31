@@ -323,9 +323,13 @@ export default function RiderPage() {
                           if (otp.length !== 4) { setError("Enter 4-digit OTP"); return; }
                           setBusy(true);
                           try {
-                            const qs = new URLSearchParams({ otp });
-                            if (proof?.key) qs.set("deliveryPhotoKey", proof.key);
-                            await apiFetch(`/rider/orders/${ord.orderReference}/deliver?${qs.toString()}`, { method: "POST" });
+                            await apiFetch(`/rider/orders/${ord.orderReference}/deliver`, {
+                              method: "POST",
+                              body: JSON.stringify({
+                                otp,
+                                deliveryPhotoKey: proof?.key ?? null,
+                              }),
+                            });
                             setActiveSimOrderRef(null);
                             showToast(`Delivered ${ord.orderReference}`);
                             await refreshAll();

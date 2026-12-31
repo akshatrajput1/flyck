@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Maven test package)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: flyck_db
+          POSTGRES_USER: flyck_user
+          POSTGRES_PASSWORD: flyck_password
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U flyck_user -d flyck_db"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DB_URL: jdbc:postgresql://localhost:5433/flyck_db
+      DB_USERNAME: flyck_user
+      DB_PASSWORD: flyck_password
+      REDIS_HOST: localhost
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ""
+      FLYCK_FLYWAY_ENABLED: "true"
+      FLYCK_FLYWAY_BASELINE: "false"
+      FLYCK_SEED_CATALOG: "false"
+    defaults:
+      run:
+        working-directory: flyck-backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: flyck-backend/pom.xml
+      - name: Run backend tests and package
+        run: ./mvnw -B test package
+
+  frontend:
+    name: Frontend (typecheck, build, dist leak scan)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flyck-frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: flyck-frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Type-check
+        run: npx tsc --noEmit
+      - name: Build production bundle
+        run: npm run build
+      - name: Scan dist/ for secrets and localhost leaks
+        run: |
+          set -euo pipefail
+          if grep -RInE "(localhost|127\.0\.0\.1|0\.0\.0\.0|JWT_SECRET|DB_PASSWORD|REDIS_PASSWORD|RAZORPAY_KEY_SECRET|SMTP_PASSWORD|MEDIA_SIGNING_SECRET|PAYMENT_WEBHOOK_SECRET|R2_SECRET_KEY|GROQ_API_KEY|GEMINI_API_KEY|SIGHTENGINE_API_SECRET|rzp_live_)" dist/; then
+            echo "Leak scan failed: forbidden secret/localhost pattern found in dist/"
+            exit 1
+          fi
+          echo "dist/ leak scan passed (0 hits)"

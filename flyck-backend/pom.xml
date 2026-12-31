@@ -44,10 +44,6 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
-        <dependency>
-            <groupId>org.springframework.security</groupId>
-            <artifactId>spring-security-web</artifactId>
-        </dependency>
 
         <!-- JWT (JJWT 0.12.6) -->
         <dependency>
@@ -89,7 +85,7 @@
             <artifactId>spring-boot-starter-websocket</artifactId>
         </dependency>
 
-        <!-- Phase 2: Geofencing (JTS), pgvector, Jsoup SSRF, R2 S3, Forensics, ONNX -->
+        <!-- Phase 2: Geofencing (JTS), pgvector, Jsoup SSRF, R2 S3, Forensics -->
         <dependency>
             <groupId>org.locationtech.jts</groupId>
             <artifactId>jts-core</artifactId>
@@ -119,11 +115,6 @@
             <groupId>dev.brachtendorf</groupId>
             <artifactId>JImageHash</artifactId>
             <version>1.0.0</version>
-        </dependency>
-        <dependency>
-            <groupId>com.microsoft.onnxruntime</groupId>
-            <artifactId>onnxruntime</artifactId>
-            <version>1.20.0</version>
         </dependency>
 
         <!-- Observability: Actuator + Micrometer Prometheus registry (versions managed by Boot 4.2 BOM, Java 21 compatible) -->

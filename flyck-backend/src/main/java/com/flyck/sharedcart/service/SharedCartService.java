@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.HashOperations;
@@ -33,6 +34,7 @@ import com.flyck.cart.entity.CartItem;
 import com.flyck.cart.service.PricingEngineService;
 import com.flyck.catalog.entity.Product;
 import com.flyck.catalog.repository.ProductRepository;
+import com.flyck.common.tx.AfterCommit;
 import com.flyck.inventory.entity.StoreInventory;
 import com.flyck.inventory.repository.StoreInventoryRepository;
 import com.flyck.order.dto.CheckoutRequest;
@@ -57,6 +59,10 @@ public class SharedCartService {
     private static final String HASH_PREFIX = "shared_cart:";
     private static final String COMMIT_LOCK_PREFIX = "shared_cart:commit_lock:";
     private static final Duration COMMIT_LOCK_TTL = Duration.ofSeconds(20);
+    private static final String OP_LOCK_PREFIX = "shared_cart:op_lock:";
+    private static final Duration OP_LOCK_TTL = Duration.ofSeconds(3);
+    private static final Duration OP_LOCK_WAIT = Duration.ofMillis(1500);
+    private static final long OP_LOCK_RETRY_MILLIS = 40L;
     private static final DefaultRedisScript<Long> RELEASE_LOCK_SCRIPT = new DefaultRedisScript<>(
             "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
             Long.class);
@@ -138,6 +144,10 @@ public class SharedCartService {
     }
 
     public SharedCartSession joinSession(String sessionId, Long userId, String providedInviteCode) {
+        return withSessionOperationLock(sessionId, () -> joinSessionLocked(sessionId, userId, providedInviteCode));
+    }
+
+    private SharedCartSession joinSessionLocked(String sessionId, Long userId, String providedInviteCode) {
         SharedCartSession session = getSession(sessionId);
         boolean alreadyMember = session.members().stream().anyMatch(m -> m.userId().equals(userId));
         if (!alreadyMember) {
@@ -168,6 +178,10 @@ public class SharedCartService {
     }
 
     public SharedCartSession upsertItem(String sessionId, Long userId, String sku, int quantity) {
+        return withSessionOperationLock(sessionId, () -> upsertItemLocked(sessionId, userId, sku, quantity));
+    }
+
+    private SharedCartSession upsertItemLocked(String sessionId, Long userId, String sku, int quantity) {
         SharedCartSession session = getSession(sessionId);
         boolean isMember = session.members().stream().anyMatch(m -> m.userId().equals(userId));
         if (!isMember) {
@@ -217,6 +231,41 @@ public class SharedCartService {
         );
         saveAndBroadcast(updated);
         return updated;
+    }
+
+    /**
+     * Serializes concurrent read-modify-write mutations of one session hash with a short
+     * Redis lock so parallel joins/item updates cannot silently drop each other's writes.
+     */
+    private <T> T withSessionOperationLock(String sessionId, Supplier<T> action) {
+        String lockKey = OP_LOCK_PREFIX + sessionId;
+        String lockToken = UUID.randomUUID().toString();
+        long deadline = System.nanoTime() + OP_LOCK_WAIT.toNanos();
+        boolean acquired = false;
+        while (true) {
+            Boolean ok = redisTemplate.opsForValue().setIfAbsent(lockKey, lockToken, OP_LOCK_TTL);
+            if (Boolean.TRUE.equals(ok)) {
+                acquired = true;
+                break;
+            }
+            if (System.nanoTime() >= deadline) {
+                break;
+            }
+            try {
+                Thread.sleep(OP_LOCK_RETRY_MILLIS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        if (!acquired) {
+            throw new IllegalStateException("Shared cart is busy; please retry shortly");
+        }
+        try {
+            return action.get();
+        } finally {
+            releaseLock(lockKey, lockToken);
+        }
     }
 
     public SharedCartSession lockAndSplitUpi(String sessionId, Long requesterId, String splitMode) {
@@ -274,7 +323,7 @@ public class SharedCartService {
         String lockKey = COMMIT_LOCK_PREFIX + sessionId;
         String lockToken = UUID.randomUUID().toString();
         boolean lockAcquired = tryAcquireCommitLock(lockKey, lockToken);
-        if (!lockAcquired && isRedisLockHealthy(lockKey, lockToken)) {
+        if (!lockAcquired) {
             throw new IllegalStateException("Shared cart checkout is already being committed; retry shortly");
         }
         boolean releaseRegistered = false;
@@ -338,13 +387,14 @@ public class SharedCartService {
             return updated;
         } finally {
             if (lockAcquired && !releaseRegistered) {
-                releaseCommitLock(lockKey, lockToken);
+                releaseLock(lockKey, lockToken);
             }
         }
     }
 
     /**
-     * Atomic SET NX PX lock. Returns false only when another holder owns the lock.
+     * Atomic SET NX PX lock. Returns false only when another holder owns the lock;
+     * Redis errors fail closed so two finalizers can never commit concurrently.
      */
     private boolean tryAcquireCommitLock(String lockKey, String lockToken) {
         try {
@@ -352,21 +402,8 @@ public class SharedCartService {
                     .setIfAbsent(lockKey, lockToken, COMMIT_LOCK_TTL);
             return Boolean.TRUE.equals(acquired);
         } catch (Exception ex) {
-            log.warn("Shared cart commit lock unavailable ({}); continuing without Redis serialization",
-                    ex.getMessage());
-            return false;
-        }
-    }
-
-    /**
-     * Distinguishes "lock is held by someone else" from "Redis lock backend unavailable".
-     */
-    private boolean isRedisLockHealthy(String lockKey, String lockToken) {
-        try {
-            Boolean exists = redisTemplate.hasKey(lockKey);
-            return Boolean.TRUE.equals(exists);
-        } catch (Exception ex) {
-            return false;
+            log.error("Shared cart commit lock backend unavailable: {}", ex.getMessage());
+            throw new IllegalStateException("Shared cart checkout cannot be serialized right now; retry shortly");
         }
     }
 
@@ -377,17 +414,17 @@ public class SharedCartService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCompletion(int status) {
-                releaseCommitLock(lockKey, lockToken);
+                releaseLock(lockKey, lockToken);
             }
         });
         return true;
     }
 
-    private void releaseCommitLock(String lockKey, String lockToken) {
+    private void releaseLock(String lockKey, String lockToken) {
         try {
             redisTemplate.execute(RELEASE_LOCK_SCRIPT, List.of(lockKey), lockToken);
         } catch (Exception ex) {
-            log.warn("Unable to release shared cart commit lock for {}: {}", lockKey, ex.getMessage());
+            log.warn("Unable to release shared cart lock for {}: {}", lockKey, ex.getMessage());
         }
     }
 
@@ -460,6 +497,7 @@ public class SharedCartService {
         ops.put(key, "shares", gson.toJson(session.splitShares()));
         redisTemplate.expire(key, SESSION_TTL);
 
-        messagingTemplate.convertAndSend("/topic/cart." + session.sessionId(), session);
+        String sessionId = session.sessionId();
+        AfterCommit.run(() -> messagingTemplate.convertAndSend("/topic/cart." + sessionId, session));
     }
 }

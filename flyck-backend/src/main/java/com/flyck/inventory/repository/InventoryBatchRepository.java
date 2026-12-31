@@ -30,6 +30,9 @@ public interface InventoryBatchRepository extends JpaRepository<InventoryBatch, 
     List<InventoryBatch> findByExpiryDateBeforeAndAvailableQuantityGreaterThan(
             LocalDate beforeDate, int minQty);
 
+    List<InventoryBatch> findByExpiryDateBeforeAndAvailableQuantityGreaterThanOrderByExpiryDateAsc(
+            LocalDate beforeDate, int minQty, org.springframework.data.domain.Pageable pageable);
+
     List<InventoryBatch> findByExpiryDateBetweenAndAvailableQuantityGreaterThanOrderByExpiryDateAsc(
             LocalDate fromDate, LocalDate toDate, int minQty);
 

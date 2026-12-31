@@ -159,6 +159,7 @@ export default function CustomerPage({
   const [paymentSummaries, setPaymentSummaries] = useState<Record<string, PaymentSummaryDto>>({});
   const [pendingRetryOrderRef, setPendingRetryOrderRef] = useState<string | null>(null);
   const [demoPaymentsEnabled, setDemoPaymentsEnabled] = useState(false);
+  const checkoutAttemptRef = useRef<{ quoteId: string; key: string } | null>(null);
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [liveRiderPing, setLiveRiderPing] = useState<RiderLocationEvent | null>(null);
@@ -593,8 +594,15 @@ export default function CustomerPage({
     setError("");
     try {
       const quote = lockedQuote ?? (await handleLockQuote());
-      const idempKey =
-        crypto.randomUUID?.() ?? `chk-${Date.now()}-${Math.random()}`;
+      // Reuse one Idempotency-Key for retries of the same locked quote so a lost
+      // response cannot create a duplicate order; reset once checkout succeeds.
+      if (checkoutAttemptRef.current?.quoteId !== quote.quoteId) {
+        checkoutAttemptRef.current = {
+          quoteId: quote.quoteId,
+          key: crypto.randomUUID?.() ?? `chk-${Date.now()}-${Math.random()}`,
+        };
+      }
+      const idempKey = checkoutAttemptRef.current.key;
       const created = await apiFetch<Order>("/orders/checkout", {
         method: "POST",
         headers: { "Idempotency-Key": idempKey },
@@ -610,6 +618,7 @@ export default function CustomerPage({
         }),
       });
       setCartOpen(false);
+      checkoutAttemptRef.current = null;
       setLockedQuote(null);
       setAppliedCouponCode("");
       setCouponInput("");
@@ -1894,6 +1903,7 @@ export default function CustomerPage({
                 catalog={legacyCatalog}
                 deliveryAddress={address}
                 coords={coords}
+                demoPaymentsEnabled={demoPaymentsEnabled}
                 onClose={() => setSharedCartOpen(false)}
                 onOrderCommitted={() => void refreshAll()}
               />
