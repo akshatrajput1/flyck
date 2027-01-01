@@ -19,6 +19,12 @@ interface AiChefGoalModalProps {
 
 const FIELD = "input-field h-11 px-3 rounded-[12px] text-sm";
 
+/** Quantity hints from the planner can be the literal string "none"; show nothing then. */
+function cleanHint(hint: string | null | undefined): string {
+  const value = (hint ?? "").trim();
+  return /^(none|null|n\/a|na|-)?$/i.test(value) ? "" : value;
+}
+
 function PlanSkeleton() {
   return (
     <div className="space-y-2" aria-hidden="true">
@@ -147,6 +153,25 @@ export default function AiChefGoalModal({
 
   const planning = loading && (tab === "DISH" ? !dishResult : !goalResult);
 
+  const footer =
+    tab === "DISH" && dishResult ? (
+      <Pressable
+        disabled={loading}
+        onClick={() => void addCheckedDishItems()}
+        className="apple-btn-primary flex h-12 w-full items-center justify-center gap-2 rounded-full text-sm font-bold cursor-pointer disabled:opacity-60"
+      >
+        <ShoppingBag className="h-4 w-4" /> Add selected to Bag
+      </Pressable>
+    ) : tab === "GOAL" && goalResult ? (
+      <Pressable
+        disabled={loading || goalResult.selectedItems.length === 0}
+        onClick={() => void addGoalItems()}
+        className="apple-btn-primary flex h-12 w-full items-center justify-center gap-2 rounded-full text-sm font-bold cursor-pointer disabled:opacity-60"
+      >
+        <ShoppingBag className="h-4 w-4" /> Add plan to Bag
+      </Pressable>
+    ) : null;
+
   return (
     <GenieDialog
       open={open}
@@ -154,8 +179,8 @@ export default function AiChefGoalModal({
       label="Meal planner"
       className="fixed inset-x-0 bottom-0 md:static md:mx-auto md:w-[min(42rem,calc(100vw-2rem))]"
     >
-      <div className="max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-[24px] bg-[var(--surface-1)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-[var(--ink-primary)] shadow-[0_-1px_0_var(--border-subtle)] md:rounded-[24px] md:p-6">
-        <div className="flex items-center gap-3">
+      <div className="flex max-h-[min(88dvh,760px)] w-full min-w-0 flex-col overflow-hidden rounded-t-[24px] bg-[var(--surface-1)] text-[var(--ink-primary)] shadow-[0_-1px_0_var(--border-subtle)] md:rounded-[24px]">
+        <div className="flex shrink-0 items-center gap-3 px-5 pb-3 pt-5 md:px-6 md:pt-6">
           <div className="min-w-0 flex-1">
             <SegmentedTabs
               label="Planner mode"
@@ -180,7 +205,8 @@ export default function AiChefGoalModal({
           </Pressable>
         </div>
 
-        <div className="mt-4 space-y-1">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5 pb-4 md:px-6">
+        <div className="space-y-1">
           <h2 className="font-display text-xl font-bold text-balance">
             {tab === "DISH" ? "Tell us what you are cooking" : "Tell us what you are aiming for"}
           </h2>
@@ -264,7 +290,7 @@ export default function AiChefGoalModal({
                         return (
                           <div
                             key={m.ingredientName}
-                            className="flex items-center gap-3 rounded-[12px] bg-[var(--surface-3)] p-3"
+                            className="flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-[12px] bg-[var(--surface-3)] p-3"
                           >
                             <label className="flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center gap-3">
                               <input
@@ -276,62 +302,59 @@ export default function AiChefGoalModal({
                                 }
                                 className="h-5 w-5 shrink-0 accent-[var(--brand)]"
                               />
-                              {active && (
-                                <ProductMedia
-                                  imageUrl={active.imageUrl}
-                                  categorySlug={active.category}
-                                  alt=""
-                                  size={96}
-                                  className="h-12 w-12 shrink-0 rounded-[8px]"
-                                  imgClassName="p-1"
-                                  iconSizeClass="w-5 h-5"
-                                />
-                              )}
-                              <span className="min-w-0 flex-1">
-                                <span className="block text-sm font-semibold">
-                                  {m.ingredientName}{" "}
-                                  <span className="font-normal text-[var(--ink-secondary)]">
-                                    {m.quantityHint}
-                                  </span>
-                                </span>
-                                {active ? (
-                                  <span className="num-slashed block truncate text-xs text-[var(--ink-secondary)]">
-                                    {active.name} • ₹{active.sellingPrice}
-                                    {active.sponsored && " • Sponsored"}
-                                  </span>
-                                ) : (
-                                  <span className="block text-xs text-[var(--flyck-danger)]">
-                                    Out of stock
-                                  </span>
+                              <span className="block aspect-square h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-2)] sm:h-14 sm:w-14">
+                                {active && (
+                                  <ProductMedia
+                                    imageUrl={active.imageUrl}
+                                    categorySlug={active.category}
+                                    alt=""
+                                    size={96}
+                                    className="h-full w-full"
+                                    imgClassName="p-1"
+                                    iconSizeClass="w-5 h-5"
+                                  />
                                 )}
                               </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="line-clamp-2 block break-words text-sm font-semibold">
+                                  {m.ingredientName}
+                                  {cleanHint(m.quantityHint) && (
+                                    <span className="num-slashed font-normal text-[var(--ink-secondary)]">
+                                      {" "}
+                                      {cleanHint(m.quantityHint)}
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="num-slashed block truncate text-xs text-[var(--ink-secondary)]">
+                                  {active
+                                    ? `${active.name}${active.sponsored ? " • Sponsored" : ""}`
+                                    : "Not in stock"}
+                                </span>
+                              </span>
                             </label>
-                            {m.sponsoredSwap && (
-                              <Pressable
-                                onClick={() =>
-                                  setSwappedSku((prev) => ({
-                                    ...prev,
-                                    [m.ingredientName]: m.sponsoredSwap!,
-                                  }))
-                                }
-                                className="num-slashed inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-3 text-xs font-medium cursor-pointer"
-                              >
-                                <ArrowLeftRight className="h-3.5 w-3.5" /> Swap ₹{m.sponsoredSwap.sellingPrice}
-                              </Pressable>
+                            {active && (
+                              <div className="flex shrink-0 flex-col items-end gap-1 whitespace-nowrap sm:flex-row sm:items-center sm:gap-2">
+                                <span className="num-slashed text-sm font-bold">₹{active.sellingPrice}</span>
+                                {m.sponsoredSwap && (
+                                  <Pressable
+                                    onClick={() =>
+                                      setSwappedSku((prev) => ({
+                                        ...prev,
+                                        [m.ingredientName]: m.sponsoredSwap!,
+                                      }))
+                                    }
+                                    className="num-slashed inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--surface-2)] px-3 text-xs font-medium cursor-pointer md:min-h-[36px]"
+                                  >
+                                    <ArrowLeftRight className="h-3.5 w-3.5" /> Swap ₹{m.sponsoredSwap.sellingPrice}
+                                  </Pressable>
+                                )}
+                              </div>
                             )}
                           </div>
                         );
                       })}
                     </div>
                   ))}
-
-                  <Pressable
-                    disabled={loading}
-                    onClick={() => void addCheckedDishItems()}
-                    className="apple-btn-primary flex h-12 w-full items-center justify-center gap-2 rounded-full text-sm font-bold cursor-pointer disabled:opacity-60"
-                  >
-                    <ShoppingBag className="h-4 w-4" /> Add selected to Bag
-                  </Pressable>
                 </div>
               )}
             </SkeletonFade>
@@ -359,7 +382,7 @@ export default function AiChefGoalModal({
             <SkeletonFade loading={planning} skeleton={<PlanSkeleton />}>
               {goalResult && (
                 <div className="space-y-4">
-                  <dl className="grid grid-cols-3 gap-2">
+                  <dl className="grid min-w-0 grid-cols-3 gap-2 [&>div]:min-w-0">
                     <div className="rounded-[12px] bg-[var(--surface-3)] p-3">
                       <dt className="text-xs text-[var(--ink-secondary)]">Protein a day</dt>
                       <dd className="num-slashed text-base font-bold">
@@ -384,39 +407,42 @@ export default function AiChefGoalModal({
                     {goalResult.selectedItems.map((i) => (
                       <li
                         key={i.sku}
-                        className="flex items-center gap-3 rounded-[12px] bg-[var(--surface-3)] p-3"
+                        className="flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-[12px] bg-[var(--surface-3)] p-3"
                       >
-                        <ProductMedia
-                          imageUrl={i.imageUrl}
-                          alt=""
-                          size={96}
-                          className="h-12 w-12 shrink-0 rounded-[8px]"
-                          imgClassName="p-1"
-                          iconSizeClass="w-5 h-5"
-                        />
+                        <span className="block aspect-square h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-2)] sm:h-14 sm:w-14">
+                          <ProductMedia
+                            imageUrl={i.imageUrl}
+                            alt=""
+                            size={96}
+                            className="h-full w-full"
+                            imgClassName="p-1"
+                            iconSizeClass="w-5 h-5"
+                          />
+                        </span>
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-semibold">
+                          <div className="line-clamp-2 break-words text-sm font-semibold">
                             <span className="num-slashed">{i.packs}</span> × {i.name}
                           </div>
                           <div className="num-slashed truncate text-xs text-[var(--ink-secondary)]">
                             {i.unit} • {i.totalProteinGrams}g protein
                           </div>
                         </div>
-                        <div className="num-slashed shrink-0 text-sm font-bold">₹{i.lineCost}</div>
+                        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+                          <span className="num-slashed text-sm font-bold">₹{i.lineCost}</span>
+                        </div>
                       </li>
                     ))}
                   </ul>
-
-                  <Pressable
-                    disabled={loading || goalResult.selectedItems.length === 0}
-                    onClick={() => void addGoalItems()}
-                    className="apple-btn-primary flex h-12 w-full items-center justify-center gap-2 rounded-full text-sm font-bold cursor-pointer disabled:opacity-60"
-                  >
-                    <ShoppingBag className="h-4 w-4" /> Add plan to Bag
-                  </Pressable>
                 </div>
               )}
             </SkeletonFade>
+          </div>
+        )}
+        </div>
+
+        {footer && (
+          <div className="shrink-0 bg-[var(--surface-1)] px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 shadow-[0_-1px_0_var(--border-subtle)] md:px-6 md:pb-5">
+            {footer}
           </div>
         )}
       </div>

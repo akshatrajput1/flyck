@@ -195,10 +195,10 @@ export default function CustomerPage({
   const [detailOriginRect, setDetailOriginRect] = useState<DOMRect | null>(null);
   const [inventoryTick, setInventoryTick] = useState(0);
 
-  const openProductDetail = useCallback((slugOrSku: string, rect?: DOMRect | null) => {
+  const openProductDetail = (slugOrSku: string, rect?: DOMRect | null) => {
     setDetailOriginRect(rect ?? null);
     setDetailSlug(slugOrSku);
-  }, []);
+  };
 
   const [error, setError] = useState("");
   const [isInitialLoading, setIsInitialLoading] = useState(true);
@@ -1022,10 +1022,10 @@ export default function CustomerPage({
             >
               <Utensils className="w-5 h-5 text-[var(--flyck-accent-text)]" />
               <h3 className="font-display text-xl font-bold text-[var(--flyck-text)]">
-                Dish-to-Cart AI
+                Dish-to-Cart
               </h3>
               <p className="text-sm text-[var(--flyck-text-secondary)]">
-                Paste a recipe URL or type any dish. Pantry staples stay unchecked until you need them.
+                Paste a recipe link or name a dish. Pantry staples stay unchecked until you need them.
               </p>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--flyck-accent-text)] pt-1">
                 Open planner <ChevronRight className="w-3.5 h-3.5" />
@@ -1039,10 +1039,10 @@ export default function CustomerPage({
             >
               <Target className="w-5 h-5 text-[var(--flyck-accent-text)]" />
               <h3 className="font-display text-xl font-bold text-[var(--flyck-text)]">
-                Goal-to-Cart Optimizer
+                Goal-to-Cart
               </h3>
               <p className="text-sm text-[var(--flyck-text-secondary)]">
-                Set daily protein targets and budget. Our knapsack solver picks optimal pack sizes.
+                Set a daily protein target and budget. We pick packs that fit both.
               </p>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--flyck-accent-text)] pt-1">
                 Build a plan <ChevronRight className="w-3.5 h-3.5" />
