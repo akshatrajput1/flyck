@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react";
 import {
-  Sprout,
   ShoppingBag,
   PackageCheck,
   Bike,
@@ -250,10 +249,15 @@ export default function AuthPage() {
             <div className="space-y-4">
               <span
                 aria-hidden="true"
-                className="inline-flex items-center justify-center rounded-[10px] bg-[var(--brand-soft)] text-[var(--brand-ink)]"
+                className="inline-flex shrink-0 items-center justify-center"
                 style={{ width: BRAND_MARK.width, height: BRAND_MARK.height }}
               >
-                <Sprout className="w-5 h-5" strokeWidth={2} />
+                <img
+                  src="/flyck-logo.png"
+                  alt=""
+                  draggable={false}
+                  className="h-full w-full select-none object-contain"
+                />
               </span>
               <h1 className="font-display text-4xl font-bold text-balance text-[var(--ink-primary)]">
                 Everyday essentials, delivered in a flick.

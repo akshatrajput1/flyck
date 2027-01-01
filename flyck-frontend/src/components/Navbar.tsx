@@ -7,7 +7,6 @@ import {
   LogOut,
   ShoppingBag,
   SlidersHorizontal,
-  Sprout,
   LifeBuoy,
   UserRound,
 } from "lucide-react";
@@ -110,10 +109,15 @@ export default function Navbar({
           >
             <span
               aria-hidden="true"
-              className="inline-flex items-center justify-center rounded-[8px] bg-[var(--brand-soft)] text-[var(--brand-ink)]"
+              className="inline-flex shrink-0 items-center justify-center"
               style={{ width: BRAND_MARK.width, height: BRAND_MARK.height }}
             >
-              <Sprout className="w-4 h-4" strokeWidth={2} />
+              <img
+                src="/flyck-logo.png"
+                alt=""
+                draggable={false}
+                className="h-full w-full select-none object-contain"
+              />
             </span>
             Flyck
           </button>

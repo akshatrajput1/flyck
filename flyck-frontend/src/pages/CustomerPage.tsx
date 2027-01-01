@@ -1572,7 +1572,7 @@ export default function CustomerPage({
                   layoutId="mobile-tab-indicator"
                   aria-hidden="true"
                   transition={spring.snap}
-                  className="absolute inset-x-2 top-0.5 h-8 rounded-full bg-[var(--brand-soft)]"
+                  className="absolute inset-x-0.5 inset-y-0.5 rounded-[12px] bg-[var(--brand-soft)]"
                 />
               )}
               <Icon className="relative h-[18px] w-[18px]" />
