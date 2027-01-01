@@ -26,6 +26,7 @@
 }
 
 html {
+  scrollbar-gutter: stable;
   background-color: var(--surface-0);
   color: var(--ink-primary);
   overflow-x: clip;
