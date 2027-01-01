@@ -1,0 +1,26 @@
+/* Self-hosted Inter + Inter Display. Files live in /public/fonts (see scripts/subset-fonts.sh)
+   and are Latin + rupee subsets that keep the `zero` and `tnum` OpenType features. */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/inter-variable-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter Display";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/inter-display-600-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter Display";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/inter-display-700-latin.woff2") format("woff2");
+}
