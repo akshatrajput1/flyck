@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft, Loader2, SearchX } from "lucide-react";
 import { fetchProducts } from "../../api/catalog";
 import ProductCard from "./ProductCard";
-import SlidingTabs from "../ui/SlidingTabs";
 import SkeletonFade from "../ui/SkeletonFade";
-import AnimatedNumber from "../ui/AnimatedNumber";
 import { useFlipList } from "../ui/useFlipList";
+import { tintClassFor } from "./categoryVisuals";
+import { CountUp, Pressable, SegmentedTabs } from "../../motion";
 import type {
   CatalogProductCard,
   CategoryDepartment,
@@ -32,6 +32,16 @@ interface CategoryBrowserProps {
 }
 
 type FilterTab = "ALL" | "VEG" | "PROTEIN" | "OFFER";
+
+const FILTER_TABS: Array<{ id: FilterTab; label: string }> = [
+  { id: "ALL", label: "All" },
+  { id: "VEG", label: "Veg" },
+  { id: "PROTEIN", label: "High protein" },
+  { id: "OFFER", label: "On offer" },
+];
+
+const selectClass =
+  "h-11 cursor-pointer rounded-full bg-[var(--surface-3)] px-4 text-[13px] font-medium text-[var(--ink-primary)] transition-colors hover:bg-[var(--brand-soft)]";
 
 export default function CategoryBrowser({
   storeId,
@@ -152,126 +162,117 @@ export default function CategoryBrowser({
   }, [hasNext, loading, loadingMore, page, loadPage]);
 
   const subCategories = activeDept?.subCategories ?? [];
+  const filtersActive = Boolean(query) || brand !== "ALL" || filterTab !== "ALL" || subSlug !== "ALL";
+
+  const resetFilters = () => {
+    setQuery("");
+    setBrand("ALL");
+    setFilterTab("ALL");
+    setSubSlug("ALL");
+  };
 
   const gridSkeleton = (
-    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
       {Array.from({ length: 10 }).map((_, idx) => (
-        <div key={idx} className="apple-card rounded-[20px] p-3 space-y-3">
-          <div className="flyck-skeleton rounded-[8px] aspect-square w-full" />
+        <div key={idx} className="space-y-3 rounded-[20px] bg-[var(--surface-1)] p-3" style={{ boxShadow: "var(--rim), var(--shadow-card)" }}>
+          <div className="flyck-skeleton aspect-square w-full rounded-[12px]" />
           <div className="flyck-skeleton h-3 w-1/2 rounded-full" />
           <div className="flyck-skeleton h-4 w-5/6 rounded-full" />
-          <div className="flyck-skeleton h-9 w-full rounded-full" />
+          <div className="flyck-skeleton h-11 w-full rounded-full" />
         </div>
       ))}
     </div>
   );
 
+  const title = query
+    ? `Results for “${query}”`
+    : activeDept
+      ? activeDept.name
+      : "All essentials";
+
   return (
-    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-4">
-      {/* Header Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
+    <div className="mx-auto max-w-[1440px] space-y-4 px-4 py-4 sm:px-6">
+      {/* Tinted header: the department's own colour, so the page feels like the aisle. */}
+      <header
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-[24px] px-4 py-4 sm:px-6 ${tintClassFor(categorySlug)}`}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <Pressable
             onClick={onBackHome}
-            className="btn-tactile w-9 h-9 rounded-full bg-[var(--surface-3)] hover:bg-[var(--flyck-studio-hover)] flex items-center justify-center text-[var(--ink-primary)] cursor-pointer shrink-0"
             aria-label="Back to home"
+            className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--ink-primary)]"
           >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
+            <ArrowLeft className="h-4 w-4" />
+          </Pressable>
           <div className="min-w-0">
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-[var(--ink-primary)] truncate">
-              {query
-                ? `Results for “${query}”`
-                : activeDept
-                  ? activeDept.name
-                  : "All Essentials"}
-            </h1>
-            <p className="text-xs text-[var(--ink-secondary)] tabular-nums">
-              <AnimatedNumber value={totalElements} /> SKUs available
-              {brand !== "ALL" ? ` • Brand: ${brand}` : ""}
+            <h1 className="font-display truncate text-xl font-bold text-[var(--ink-primary)] sm:text-2xl">{title}</h1>
+            <p className="num-slashed text-[13px] text-[var(--ink-secondary)]">
+              <CountUp value={totalElements} /> {totalElements === 1 ? "product" : "products"}
+              {brand !== "ALL" ? ` from ${brand}` : ""}
             </p>
           </div>
         </div>
 
-        {(query || brand !== "ALL") && (
-          <button
-            type="button"
-            onClick={() => {
-              setQuery("");
-              setBrand("ALL");
-            }}
-            className="btn-tactile px-3 py-1 rounded-full bg-[var(--surface-3)] text-xs font-semibold text-[var(--ink-primary)] cursor-pointer"
+        {filtersActive && (
+          <Pressable
+            onClick={resetFilters}
+            className="h-11 cursor-pointer whitespace-nowrap rounded-full bg-[var(--surface-2)] px-5 text-[13px] font-semibold text-[var(--ink-primary)]"
           >
             Clear filters
-          </button>
+          </Pressable>
         )}
-      </div>
+      </header>
 
-      {/* Split Layout: Sticky Subcategory Rail + FLIP-animated Grid */}
-      <div className="flex gap-3 sm:gap-5 items-start">
+      <div className="flex items-start gap-3 sm:gap-5">
         {subCategories.length > 0 && (
-          <aside className="sticky top-[72px] w-[76px] sm:w-44 shrink-0 apple-card rounded-[20px] p-2 space-y-1 max-h-[calc(100dvh-100px)] overflow-y-auto">
-            <button
-              type="button"
-              onClick={() => setSubSlug("ALL")}
-              className={`btn-tactile w-full text-center sm:text-left px-2 py-2 rounded-[12px] text-[11px] sm:text-xs font-semibold cursor-pointer ${
-                subSlug === "ALL"
-                  ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                  : "text-[var(--ink-secondary)] hover:bg-[var(--surface-3)]"
-              }`}
-            >
-              All ({activeDept?.skuCount ?? 0})
-            </button>
-            {subCategories.map((sc) => {
+          <aside
+            aria-label="Sub-categories"
+            style={{ boxShadow: "var(--rim), var(--shadow-card)" }}
+            className="sticky top-[72px] max-h-[calc(100dvh-100px)] w-[84px] shrink-0 space-y-1 overflow-y-auto rounded-[20px] bg-[var(--surface-1)] p-2 sm:w-48"
+          >
+            {[{ slug: "ALL", name: "All", skuCount: activeDept?.skuCount ?? 0 }, ...subCategories].map((sc) => {
               const active = subSlug === sc.slug;
               return (
                 <button
                   key={sc.slug}
                   type="button"
+                  aria-current={active ? "true" : undefined}
                   onClick={() => setSubSlug(sc.slug)}
-                  className={`btn-tactile w-full text-center sm:text-left px-2 py-2 rounded-[12px] text-[10px] sm:text-xs font-medium leading-tight cursor-pointer ${
+                  className={`btn-tactile flex min-h-[44px] w-full cursor-pointer flex-col items-center justify-center rounded-[12px] px-2 py-2 text-center text-xs leading-tight transition-colors sm:flex-row sm:justify-between sm:text-left ${
                     active
-                      ? "bg-[var(--accent)] text-[var(--accent-ink)] font-semibold"
-                      : "text-[var(--ink-secondary)] hover:bg-[var(--surface-3)]"
+                      ? "bg-[var(--brand-soft)] font-semibold text-[var(--brand-ink)]"
+                      : "font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-3)]"
                   }`}
                 >
-                  {sc.name}
-                  <span className="hidden sm:inline opacity-65 ml-1 tabular-nums">
-                    ({sc.skuCount})
-                  </span>
+                  <span className="min-w-0 break-words">{sc.name}</span>
+                  <span className="num-slashed mt-0.5 text-[11px] opacity-70 sm:ml-2 sm:mt-0">{sc.skuCount}</span>
                 </button>
               );
             })}
           </aside>
         )}
 
-        <div className="flex-1 min-w-0 space-y-4">
-          {/* Top Bar: Sliding Filter Tabs + Brand + Sort */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="overflow-x-auto apple-snap-x">
-              <SlidingTabs<FilterTab>
-                ariaLabel="Filter products"
-                activeId={filterTab}
-                onChange={setFilterTab}
-                items={[
-                  { id: "ALL", label: "All" },
-                  { id: "VEG", label: "Veg" },
-                  { id: "PROTEIN", label: "High Protein" },
-                  { id: "OFFER", label: "On Offer" },
-                ]}
+        <div className="min-w-0 flex-1 space-y-4">
+          {/* Sticky filter bar sits just under the navbar. */}
+          <div className="sticky top-[60px] z-20 -mx-1 flex flex-wrap items-center gap-2 bg-[var(--surface-glass-nav)] px-1 py-2 backdrop-blur-md">
+            <div className="max-w-full overflow-x-auto">
+              <SegmentedTabs
+                label="Filter products"
+                value={filterTab}
+                onChange={(id) => setFilterTab(id as FilterTab)}
+                tabs={FILTER_TABS}
               />
             </div>
 
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="ml-auto flex items-center gap-2">
               {availableBrands.length > 0 && (
                 <select
                   aria-label="Filter by brand"
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
-                  className="h-9 px-3 rounded-full text-xs font-medium bg-[var(--surface-1)] text-[var(--ink-primary)] border border-[var(--border-subtle)] cursor-pointer"
+                  className={selectClass}
                 >
-                  <option value="ALL">All Brands</option>
+                  <option value="ALL">All brands</option>
                   {availableBrands.map((b) => (
                     <option key={b} value={b}>
                       {b}
@@ -284,32 +285,46 @@ export default function CategoryBrowser({
                 aria-label="Sort products"
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}
-                className="h-9 px-3 rounded-full text-xs font-medium bg-[var(--surface-1)] text-[var(--ink-primary)] border border-[var(--border-subtle)] cursor-pointer"
+                className={selectClass}
               >
                 <option value="relevance">Sort: Relevance</option>
-                <option value="price_asc">Price: Low to High</option>
-                <option value="price_desc">Price: High to Low</option>
-                <option value="discount_desc">Highest Discount</option>
-                <option value="protein_per_rupee">Protein per ₹</option>
+                <option value="price_asc">Price: Low to high</option>
+                <option value="price_desc">Price: High to low</option>
+                <option value="discount_desc">Biggest discount</option>
+                <option value="protein_per_rupee">Protein per rupee</option>
               </select>
             </div>
           </div>
 
           <SkeletonFade loading={loading} skeleton={gridSkeleton}>
             {items.length === 0 ? (
-              <div className="apple-card rounded-[20px] p-12 text-center space-y-2">
-                <div className="text-base font-semibold text-[var(--ink-primary)]">
-                  No products match your filters
+              <div
+                className="flex flex-col items-center gap-3 rounded-[20px] bg-[var(--surface-1)] px-6 py-14 text-center"
+                style={{ boxShadow: "var(--rim), var(--shadow-card)" }}
+              >
+                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--brand-soft)] text-[var(--brand-ink)]">
+                  <SearchX className="h-5 w-5" />
+                </span>
+                <div className="space-y-1">
+                  <p className="text-base font-semibold text-[var(--ink-primary)]">Nothing matches these filters</p>
+                  <p className="text-sm text-[var(--ink-secondary)]">
+                    Loosen a filter or clear them all to see everything in this aisle.
+                  </p>
                 </div>
-                <p className="text-xs text-[var(--ink-secondary)]">
-                  Try clearing brand, dietary, or search filters to view more items.
-                </p>
+                {filtersActive && (
+                  <Pressable
+                    onClick={resetFilters}
+                    className="apple-btn-primary h-11 cursor-pointer whitespace-nowrap rounded-full px-6 text-sm font-bold"
+                  >
+                    Clear filters
+                  </Pressable>
+                )}
               </div>
             ) : (
               <>
                 <div
                   ref={gridRef}
-                  className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3"
+                  className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
                 >
                   {items.map((product) => (
                     <ProductCard
@@ -322,10 +337,10 @@ export default function CategoryBrowser({
                   ))}
                 </div>
 
-                <div ref={sentinelRef} className="py-6 flex justify-center">
+                <div ref={sentinelRef} className="flex justify-center py-6">
                   {loadingMore && (
-                    <div className="inline-flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
-                      <Loader2 className="w-4 h-4 animate-spin" /> Loading more…
+                    <div className="inline-flex items-center gap-2 text-sm text-[var(--ink-secondary)]">
+                      <Loader2 className="h-4 w-4 animate-spin" /> Loading more
                     </div>
                   )}
                 </div>

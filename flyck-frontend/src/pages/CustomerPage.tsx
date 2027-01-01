@@ -9,11 +9,12 @@ import ProductMedia from "../components/catalog/ProductMedia";
 import { ActiveOrderMapCard } from "../components/map/ActiveOrderMapCard";
 import ConnectedStepper from "../components/ui/ConnectedStepper";
 import HoldToConfirmButton from "../components/ui/HoldToConfirmButton";
-import AnimatedNumber from "../components/ui/AnimatedNumber";
 import MorphIcon from "../components/ui/MorphIcon";
 import ElasticScrollContainer from "../components/ui/ElasticScrollContainer";
 import { useFlipList } from "../components/ui/useFlipList";
-import { ShelfCarousel } from "../motion";
+import { AnimatePresence, motion } from "motion/react";
+import { CountUp, Pressable, ShelfCarousel, dur, ease, spring } from "../motion";
+import { formatINR } from "../lib/format";
 import { tintClassFor } from "../components/catalog/categoryVisuals";
 
 const SupportModal = lazy(() => import("../components/SupportModal"));
@@ -104,6 +105,10 @@ const PROGRESS_STEPS: {
 ];
 
 const TIP_OPTIONS = [0, 10, 20, 30, 50];
+
+function isDesktopViewport(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches;
+}
 const INSTRUCTION_PRESETS = [
   "Leave at door",
   "Don't ring bell",
@@ -841,6 +846,10 @@ export default function CustomerPage({
         onOpenGoalPlan={() => setAiModalTab("GOAL")}
         onOpenSharedCart={() => setSharedCartOpen(true)}
         onOpenCart={() => setCartOpen(true)}
+        onOpenSupport={() => {
+          setSupportOrder(null);
+          setSupportOpen(true);
+        }}
         onGoHome={() => setView({ kind: "HOME" })}
         deliveryEtaMinutes={storeInfo?.estimatedDeliveryMinutes}
         storeArea={storeInfo?.store.area}
@@ -1435,38 +1444,34 @@ export default function CustomerPage({
         </main>
       )}
 
-      {/* Floating Glass Cart Pill (Mobile thumb zone, above bottom tab bar) */}
-      {totalUnits > 0 && !cartOpen && (
-        <div className="md:hidden fixed bottom-[72px] inset-x-4 z-30">
-          <button
-            type="button"
-            onClick={() => setCartOpen(true)}
-            className="w-full h-12 px-4 rounded-full apple-btn-primary flex items-center justify-between text-sm font-bold tabular-nums cursor-pointer"
-            style={{ boxShadow: "var(--shadow-popover)" }}
+      {/* Floating bag pill (mobile thumb zone, above the tab bar) */}
+      <AnimatePresence>
+        {totalUnits > 0 && !cartOpen && (
+          <motion.div
+            key="bag-pill"
+            className="md:hidden fixed bottom-[72px] inset-x-4 z-30"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12, transition: { duration: dur.fast, ease: ease.out } }}
+            transition={spring.smooth}
           >
-            <span><AnimatedNumber value={totalUnits} durationMs={180} /> item(s)</span>
-            <span className="inline-flex items-center gap-1">
-              <AnimatedNumber value={grandTotal} prefix="₹" /> • View Basket →
-            </span>
-          </button>
-        </div>
-      )}
-
-      {/* Floating Help pill: clears the mobile cart CTA (bottom-[72px]) and bottom-right toasts */}
-      {!supportOpen && !cartOpen && (
-        <button
-          type="button"
-          aria-label="Open Flyck Support"
-          onClick={() => {
-            setSupportOrder(null);
-            setSupportOpen(true);
-          }}
-          className="fixed z-[70] right-4 bottom-[132px] md:right-auto md:left-6 md:bottom-6 h-10 pl-3 pr-4 rounded-full apple-sheet-glass border apple-hairline inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--flyck-text)] btn-tactile cursor-pointer"
-          style={{ boxShadow: "var(--shadow-popover)" }}
-        >
-          <LifeBuoy className="w-4 h-4 text-[var(--flyck-accent-text)]" /> Help
-        </button>
-      )}
+            <Pressable
+              onClick={() => setCartOpen(true)}
+              aria-label={`View bag, ${totalUnits} ${totalUnits === 1 ? "item" : "items"}`}
+              className="apple-btn-primary flex h-12 w-full cursor-pointer items-center justify-between rounded-full px-5 text-sm font-bold"
+              style={{ boxShadow: "var(--shadow-popover)" }}
+            >
+              <span className="num-slashed">
+                <CountUp value={totalUnits} /> {totalUnits === 1 ? "item" : "items"}
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <CountUp value={grandTotal} kind="inr" className="num-slashed" />
+                <span>View bag</span>
+              </span>
+            </Pressable>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Mobile Bottom Tab Bar */}
       <nav
@@ -1508,340 +1513,369 @@ export default function CustomerPage({
         ].map((tab) => {
           const Icon = tab.icon;
           return (
-            <button
+            <Pressable
               key={tab.label}
-              type="button"
               onClick={tab.onClick}
-              className={`btn-tactile relative flex flex-col items-center justify-center gap-1 min-h-[44px] rounded-[12px] cursor-pointer transition-colors ${
-                tab.active
-                  ? "text-[var(--ink-primary)] font-bold"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              aria-current={tab.active ? "page" : undefined}
+              className={`relative flex min-h-[48px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[12px] transition-colors ${
+                tab.active ? "text-[var(--brand-ink)]" : "text-[var(--ink-muted)]"
               }`}
             >
               {tab.active && (
-                <span
+                <motion.span
+                  layoutId="mobile-tab-indicator"
                   aria-hidden="true"
-                  className="absolute top-1 w-6 h-[2px] rounded-full bg-[var(--accent)]"
+                  transition={spring.snap}
+                  className="absolute inset-x-2 top-0.5 h-8 rounded-full bg-[var(--brand-soft)]"
                 />
               )}
-              <Icon className="w-[18px] h-[18px]" />
-              <span className="text-[10px] font-medium">{tab.label}</span>
+              <Icon className="relative h-[18px] w-[18px]" />
+              <span className="relative text-[11px] font-medium">{tab.label}</span>
               {tab.badge && (
-                <span className="absolute top-1 right-3 min-w-[16px] h-4 px-1 rounded-full apple-btn-primary text-[9px] font-bold flex items-center justify-center tabular-nums">
+                <span className="num-slashed absolute right-3 top-0 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-[var(--accent-ink)]">
                   {tab.badge}
                 </span>
               )}
-            </button>
+            </Pressable>
           );
         })}
       </nav>
 
-      {/* Cart & Checkout Drawer / Bottom Sheet */}
-      {cartOpen && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-stretch md:justify-end bg-black/40">
+      {/* Bag drawer: side panel on desktop, bottom sheet on phones */}
+      <AnimatePresence>
+        {cartOpen && (
           <div
-            className="absolute inset-0"
-            onClick={() => setCartOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="relative w-full md:w-[420px] max-h-[90dvh] md:max-h-full apple-sheet-glass border rounded-t-[18px] md:rounded-none md:border-l flex flex-col animate-apple-sheet">
-            <div className="h-14 px-5 border-b apple-hairline flex items-center justify-between shrink-0 gap-2">
-              <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">
-                Basket (<AnimatedNumber value={totalUnits} durationMs={180} />)
-              </h2>
-              <div className="flex items-center gap-2">
-                {cart.length > 0 && (
-                  <HoldToConfirmButton
-                    label="Clear"
-                    holdingLabel="Hold…"
-                    confirmedLabel="Cleared"
-                    onConfirm={() => void handleClearCart()}
-                    className="h-8 px-3"
-                  />
-                )}
-                <button
-                  type="button"
-                  onClick={() => setCartOpen(false)}
-                  aria-label="Close basket"
-                  className="btn-tactile w-8 h-8 rounded-full bg-[var(--surface-3)] flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+            key="bag"
+            className="fixed inset-0 z-50 flex items-end md:items-stretch md:justify-end"
+          >
+            <motion.div
+              className="absolute inset-0 bg-[var(--scrim)]"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: dur.panel, ease: ease.out }}
+              onClick={() => setCartOpen(false)}
+              aria-hidden="true"
+            />
+            <motion.aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="Your bag"
+              initial={isDesktopViewport() ? { x: 48, opacity: 0 } : { y: 64, opacity: 0 }}
+              animate={{ x: 0, y: 0, opacity: 1 }}
+              exit={
+                isDesktopViewport()
+                  ? { x: 32, opacity: 0, transition: { duration: dur.base, ease: ease.out } }
+                  : { y: 48, opacity: 0, transition: { duration: dur.base, ease: ease.out } }
+              }
+              transition={spring.smooth}
+              style={{ boxShadow: "var(--rim), var(--shadow-overlay)" }}
+              className="relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-[var(--surface-2)] md:max-h-full md:w-[440px] md:rounded-l-[28px] md:rounded-r-none"
+            >
+              <div className="flex h-16 shrink-0 items-center justify-between gap-2 px-5">
+                <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">
+                  Your bag
+                  {totalUnits > 0 && (
+                    <span className="ml-2 inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[var(--brand-soft)] px-2 align-middle text-xs font-semibold text-[var(--brand-ink)]">
+                      <CountUp value={totalUnits} className="num-slashed" />
+                    </span>
+                  )}
+                </h2>
+                <div className="flex items-center gap-2">
+                  {cart.length > 0 && (
+                    <HoldToConfirmButton
+                      label="Clear"
+                      holdingLabel="Hold"
+                      confirmedLabel="Cleared"
+                      onConfirm={() => void handleClearCart()}
+                      className="h-11 px-4"
+                    />
+                  )}
+                  <Pressable
+                    onClick={() => setCartOpen(false)}
+                    aria-label="Close bag"
+                    className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)]"
+                  >
+                    <X className="h-4 w-4" />
+                  </Pressable>
+                </div>
               </div>
-            </div>
 
-            <ElasticScrollContainer axis="y" className="flex-1 overflow-y-auto p-5 space-y-4">
-              {cart.length === 0 ? (
-                <p className="text-sm text-[var(--ink-secondary)] text-center py-12">
-                  Your basket is empty.
-                </p>
-              ) : (
-                <>
-                  <div ref={cartListRef} className="divide-y apple-hairline">
-                    {cart.map((c) => {
-                      const meta = skuMeta[c.sku];
-                      const displayName = c.productName ?? meta?.name ?? null;
-                      const displayPack =
-                        c.packSizeDisplay ?? c.unit ?? meta?.packSizeDisplay ?? null;
-                      const resolvedPrice =
-                        c.unitPrice != null
-                          ? Number(c.unitPrice)
-                          : meta?.sellingPrice != null
-                            ? Number(meta.sellingPrice)
-                            : null;
-                      const imgKey = c.imageKey ?? meta?.imageKey;
-                      const imgUrl = c.imageUrl ?? meta?.imageUrl;
-                      const catSlug = c.categorySlug ?? meta?.categorySlug;
-                      return (
-                        <div
-                          key={c.sku}
-                          data-flip-key={c.sku}
-                          className="py-3 flex items-center justify-between gap-3"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-11 h-11 rounded-[8px] overflow-hidden shrink-0">
-                              <ProductMedia
-                                imageKey={imgKey}
-                                imageUrl={imgUrl}
-                                categorySlug={catSlug}
-                                alt={displayName ?? "Basket item"}
-                                size={88}
-                                imgClassName="p-1"
-                                iconSizeClass="w-5 h-5"
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              {displayName ? (
-                                <div className="text-xs font-semibold text-[var(--flyck-text)] truncate">
-                                  {displayName}
-                                </div>
-                              ) : (
-                                <div className="flyck-skeleton h-3.5 w-32 rounded-[4px] mb-1" />
-                              )}
-                              <div className="text-[11px] text-[var(--flyck-text-secondary)] tabular-nums">
-                                {displayPack ? `${displayPack} • ` : ""}
-                                {resolvedPrice != null ? (
-                                  <>₹{resolvedPrice.toFixed(0)} × {c.quantity}</>
+              <ElasticScrollContainer axis="y" className="flex-1 space-y-5 overflow-y-auto px-4 pb-5 pt-1">
+                {cart.length === 0 ? (
+                  <div className="flex flex-col items-center gap-3 py-14 text-center">
+                    <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--brand-soft)] text-[var(--brand-ink)]">
+                      <ShoppingBag className="h-6 w-6" />
+                    </span>
+                    <div className="space-y-1">
+                      <p className="text-base font-semibold text-[var(--ink-primary)]">Your bag is empty</p>
+                      <p className="text-sm text-[var(--ink-secondary)]">Add a few essentials and they will show up here.</p>
+                    </div>
+                    <Pressable
+                      onClick={() => setCartOpen(false)}
+                      className="apple-btn-primary mt-1 h-11 cursor-pointer whitespace-nowrap rounded-full px-6 text-sm font-bold"
+                    >
+                      Keep shopping
+                    </Pressable>
+                  </div>
+                ) : (
+                  <>
+                    <div ref={cartListRef} className="space-y-2">
+                      {cart.map((c) => {
+                        const meta = skuMeta[c.sku];
+                        const displayName = c.productName ?? meta?.name ?? null;
+                        const displayPack =
+                          c.packSizeDisplay ?? c.unit ?? meta?.packSizeDisplay ?? null;
+                        const resolvedPrice =
+                          c.unitPrice != null
+                            ? Number(c.unitPrice)
+                            : meta?.sellingPrice != null
+                              ? Number(meta.sellingPrice)
+                              : null;
+                        const imgKey = c.imageKey ?? meta?.imageKey;
+                        const imgUrl = c.imageUrl ?? meta?.imageUrl;
+                        const catSlug = c.categorySlug ?? meta?.categorySlug;
+                        return (
+                          <div
+                            key={c.sku}
+                            data-flip-key={c.sku}
+                            className="flex items-center justify-between gap-3 rounded-[16px] bg-[var(--surface-1)] p-2"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div className="h-14 w-14 shrink-0 overflow-hidden rounded-[12px]">
+                                <ProductMedia
+                                  imageKey={imgKey}
+                                  imageUrl={imgUrl}
+                                  categorySlug={catSlug}
+                                  alt={displayName ?? "Bag item"}
+                                  size={112}
+                                  imgClassName="p-1.5"
+                                  iconSizeClass="w-5 h-5"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                {displayName ? (
+                                  <div className="truncate text-sm font-semibold text-[var(--ink-primary)]">
+                                    {displayName}
+                                  </div>
                                 ) : (
-                                  <>Qty {c.quantity}</>
+                                  <div className="flyck-skeleton mb-1 h-4 w-32 rounded-[4px]" />
                                 )}
-                                {c.freshnessTag ? ` • ${c.freshnessTag}` : ""}
+                                <div className="num-slashed truncate text-xs text-[var(--ink-secondary)]">
+                                  {displayPack ? `${displayPack} · ` : ""}
+                                  {resolvedPrice != null ? formatINR(resolvedPrice * c.quantity, 0) : `Qty ${c.quantity}`}
+                                  {c.freshnessTag ? ` · ${c.freshnessTag}` : ""}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <div className="h-8 inline-flex items-center gap-1 px-1 rounded-full bg-[var(--flyck-studio)]">
-                              <button
-                                type="button"
+                            <div className="inline-flex h-11 shrink-0 items-center rounded-full bg-[var(--surface-3)]">
+                              <Pressable
                                 onClick={() => void updateCart(c.sku, c.quantity - 1)}
-                                className="w-6 h-6 flex items-center justify-center cursor-pointer"
+                                aria-label={`Decrease quantity of ${displayName ?? "item"}`}
+                                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full"
                               >
-                                <Minus className="w-3 h-3" />
-                              </button>
-                              <span className="text-xs font-semibold tabular-nums min-w-[16px] text-center">
-                                {c.quantity}
-                              </span>
-                              <button
-                                type="button"
+                                <Minus className="h-3.5 w-3.5" />
+                              </Pressable>
+                              <CountUp value={c.quantity} className="num-slashed min-w-[20px] text-center text-sm font-semibold" />
+                              <Pressable
                                 onClick={() => void updateCart(c.sku, c.quantity + 1)}
-                                className="w-6 h-6 flex items-center justify-center cursor-pointer"
+                                aria-label={`Increase quantity of ${displayName ?? "item"}`}
+                                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full"
                               >
-                                <Plus className="w-3 h-3" />
-                              </button>
+                                <Plus className="h-3.5 w-3.5" />
+                              </Pressable>
                             </div>
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Coupon */}
-                  <div className="space-y-2">
-                    <div className="flex gap-2">
-                      <input
-                        value={couponInput}
-                        onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                        placeholder="Promo code"
-                        className="input-field flex-1 h-9 px-3 rounded-[10px] text-xs uppercase"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAppliedCouponCode(couponInput);
-                          setLockedQuote(null);
-                          void fetchBillPreview(couponInput, riderTip);
-                        }}
-                        className="h-9 px-3.5 rounded-full bg-[var(--flyck-studio)] text-xs font-semibold text-[var(--flyck-text)] cursor-pointer"
-                      >
-                        Apply
-                      </button>
+                        );
+                      })}
                     </div>
-                    {bill?.couponMessage && (
-                      <div className="text-[11px] font-medium text-[var(--flyck-accent-text)]">
-                        {bill.couponMessage}
-                      </div>
-                    )}
-                    {coupons.length > 0 && !bill?.appliedCoupon && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const code = coupons[0].code;
-                          setCouponInput(code);
-                          setAppliedCouponCode(code);
-                          void fetchBillPreview(code, riderTip);
-                        }}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
-                      >
-                        <Tag className="w-3 h-3" /> Apply {coupons[0].code}
-                      </button>
-                    )}
-                  </div>
 
-                  {/* Tips & Delivery Instructions */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-[var(--flyck-text-secondary)]">
-                        Partner tip
-                      </span>
-                      <div className="flex gap-1">
-                        {TIP_OPTIONS.map((t) => (
-                          <button
-                            key={t}
-                            type="button"
-                            onClick={() => {
-                              setRiderTip(t);
-                              setLockedQuote(null);
-                              void fetchBillPreview(appliedCouponCode, t);
-                            }}
-                            className={`h-7 px-2 rounded-full text-[11px] font-semibold border cursor-pointer tabular-nums ${
-                              riderTip === t
-                                ? "bg-[var(--flyck-accent)] text-[var(--accent-ink)] border-transparent"
-                                : "border-[var(--flyck-border)] bg-[var(--flyck-surface)] text-[var(--flyck-text-secondary)]"
-                            }`}
-                          >
-                            {t === 0 ? "0" : `₹${t}`}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {INSTRUCTION_PRESETS.map((p) => (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() =>
-                            setDeliveryInstructions(deliveryInstructions === p ? "" : p)
-                          }
-                          className={`px-2.5 py-1 rounded-full text-[11px] border cursor-pointer ${
-                            deliveryInstructions === p
-                              ? "border-[var(--accent-border-safe)] text-[var(--flyck-accent-text)] bg-[var(--flyck-accent-soft)]"
-                              : "border-[var(--flyck-border)] text-[var(--flyck-text-secondary)]"
-                          }`}
+                    {/* Promo code */}
+                    <section className="space-y-2" aria-label="Promo code">
+                      <div className="flex gap-2">
+                        <input
+                          value={couponInput}
+                          onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                          placeholder="Promo code"
+                          aria-label="Promo code"
+                          className="input-field h-11 min-w-0 flex-1 rounded-[14px] px-4 text-sm uppercase"
+                        />
+                        <Pressable
+                          onClick={() => {
+                            setAppliedCouponCode(couponInput);
+                            setLockedQuote(null);
+                            void fetchBillPreview(couponInput, riderTip);
+                          }}
+                          className="h-11 cursor-pointer whitespace-nowrap rounded-full bg-[var(--surface-3)] px-5 text-sm font-semibold text-[var(--ink-primary)]"
                         >
-                          {p}
+                          Apply
+                        </Pressable>
+                      </div>
+                      {bill?.couponMessage && (
+                        <p className="px-1 text-[13px] font-medium text-[var(--brand-ink)]">{bill.couponMessage}</p>
+                      )}
+                      {coupons.length > 0 && !bill?.appliedCoupon && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const code = coupons[0].code;
+                            setCouponInput(code);
+                            setAppliedCouponCode(code);
+                            void fetchBillPreview(code, riderTip);
+                          }}
+                          className="inline-flex h-11 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent-soft)] px-4 text-[13px] font-semibold text-[var(--ink-primary)]"
+                        >
+                          <Tag className="h-3.5 w-3.5" /> Use {coupons[0].code}
                         </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* True-Price Summary */}
-                  {bill && (
-                    <div className="p-3.5 rounded-[14px] bg-[var(--flyck-studio)] space-y-1.5 text-xs tabular-nums">
-                      <div className="flex justify-between text-[var(--flyck-text-secondary)]">
-                        <span>Item total (incl. GST)</span>
-                        <span>₹{Number(bill.itemTotal).toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between text-[var(--flyck-text-secondary)]">
-                        <span>Delivery</span>
-                        <span>
-                          {Number(bill.deliveryFee) === 0
-                            ? "Free"
-                            : `₹${Number(bill.deliveryFee).toFixed(2)}`}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-[var(--flyck-text-secondary)]">
-                        <span>Handling</span>
-                        <span>₹{Number(bill.handlingFee).toFixed(2)}</span>
-                      </div>
-                      {Number(bill.smallCartFee) > 0 && (
-                        <div className="flex justify-between text-[var(--flyck-text-secondary)]">
-                          <span>Small cart fee</span>
-                          <span>₹{Number(bill.smallCartFee).toFixed(2)}</span>
-                        </div>
                       )}
-                      {Number(bill.discountAmount) > 0 && (
-                        <div className="flex justify-between text-[var(--flyck-accent-text)] font-semibold">
-                          <span>Discount ({bill.appliedCoupon})</span>
-                          <span>-₹{Number(bill.discountAmount).toFixed(2)}</span>
+                    </section>
+
+                    {/* Tip and delivery notes */}
+                    <section className="space-y-3" aria-label="Tip and delivery notes">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-sm text-[var(--ink-secondary)]">Tip your delivery partner</span>
+                        <div className="flex gap-1.5">
+                          {TIP_OPTIONS.map((t) => {
+                            const on = riderTip === t;
+                            return (
+                              <button
+                                key={t}
+                                type="button"
+                                aria-pressed={on}
+                                onClick={() => {
+                                  setRiderTip(t);
+                                  setLockedQuote(null);
+                                  void fetchBillPreview(appliedCouponCode, t);
+                                }}
+                                className={`num-slashed h-11 min-w-11 cursor-pointer whitespace-nowrap rounded-full px-3 text-[13px] font-semibold transition-colors ${
+                                  on
+                                    ? "bg-[var(--brand)] text-[var(--ink-inverse)]"
+                                    : "bg-[var(--surface-3)] text-[var(--ink-secondary)]"
+                                }`}
+                              >
+                                {t === 0 ? "None" : `₹${t}`}
+                              </button>
+                            );
+                          })}
                         </div>
-                      )}
-                      {Number(bill.riderTip) > 0 && (
-                        <div className="flex justify-between text-[var(--flyck-text-secondary)]">
-                          <span>Partner tip</span>
-                          <span>₹{Number(bill.riderTip).toFixed(2)}</span>
-                        </div>
-                      )}
-                      <div className="pt-2 mt-1 border-t apple-hairline flex justify-between text-sm font-bold text-[var(--ink-primary)]">
-                        <span>To pay</span>
-                        <AnimatedNumber value={grandTotal} decimals={2} prefix="₹" />
                       </div>
-                    </div>
-                  )}
+                      <div className="flex flex-wrap gap-2">
+                        {INSTRUCTION_PRESETS.map((p) => {
+                          const on = deliveryInstructions === p;
+                          return (
+                            <button
+                              key={p}
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() => setDeliveryInstructions(on ? "" : p)}
+                              className={`h-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-[13px] font-medium transition-colors ${
+                                on
+                                  ? "bg-[var(--brand-soft)] text-[var(--brand-ink)]"
+                                  : "bg-[var(--surface-3)] text-[var(--ink-secondary)]"
+                              }`}
+                            >
+                              {p}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
 
-                  {lockedQuote && (
-                    <div className="text-[11px] font-mono text-[var(--flyck-accent-text)] flex items-center gap-1.5">
-                      <Lock className="w-3 h-3" /> Quote locked: {lockedQuote.quoteId}
-                    </div>
-                  )}
+                    {/* Bill */}
+                    {bill && (
+                      <dl className="num-slashed space-y-2 rounded-[16px] bg-[var(--surface-3)] p-4 text-sm">
+                        <div className="flex justify-between text-[var(--ink-secondary)]">
+                          <dt>Items (incl. GST)</dt>
+                          <dd>{formatINR(Number(bill.itemTotal), 2)}</dd>
+                        </div>
+                        <div className="flex justify-between text-[var(--ink-secondary)]">
+                          <dt>Delivery</dt>
+                          <dd>{Number(bill.deliveryFee) === 0 ? "Free" : formatINR(Number(bill.deliveryFee), 2)}</dd>
+                        </div>
+                        <div className="flex justify-between text-[var(--ink-secondary)]">
+                          <dt>Handling</dt>
+                          <dd>{formatINR(Number(bill.handlingFee), 2)}</dd>
+                        </div>
+                        {Number(bill.smallCartFee) > 0 && (
+                          <div className="flex justify-between text-[var(--ink-secondary)]">
+                            <dt>Small order fee</dt>
+                            <dd>{formatINR(Number(bill.smallCartFee), 2)}</dd>
+                          </div>
+                        )}
+                        {Number(bill.discountAmount) > 0 && (
+                          <div className="flex justify-between font-semibold text-[var(--brand-ink)]">
+                            <dt>Discount ({bill.appliedCoupon})</dt>
+                            <dd>-{formatINR(Number(bill.discountAmount), 2)}</dd>
+                          </div>
+                        )}
+                        {Number(bill.riderTip) > 0 && (
+                          <div className="flex justify-between text-[var(--ink-secondary)]">
+                            <dt>Tip</dt>
+                            <dd>{formatINR(Number(bill.riderTip), 2)}</dd>
+                          </div>
+                        )}
+                        <div className="flex justify-between pt-1 text-base font-bold text-[var(--ink-primary)]">
+                          <dt>To pay</dt>
+                          <dd>
+                            <CountUp value={grandTotal} kind="inr" decimals={2} />
+                          </dd>
+                        </div>
+                      </dl>
+                    )}
 
-                  <div className="space-y-2">
-                    <input
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      placeholder="Delivery address"
-                      className="input-field w-full h-10 px-3 rounded-[10px] text-xs"
-                    />
-                    <select
-                      value={paymentMethod}
-                      onChange={(e) =>
-                        setPaymentMethod(e.target.value as PaymentMethod)
-                      }
-                      className="input-field w-full h-10 px-3 rounded-[10px] text-xs"
-                    >
-                      <option value="ONLINE">Online (UPI / Card)</option>
-                      <option value="COD">Cash on Delivery</option>
-                    </select>
-                  </div>
-                </>
+                    {lockedQuote && (
+                      <p className="flex items-center gap-1.5 px-1 text-[13px] font-medium text-[var(--brand-ink)]">
+                        <Lock className="h-3.5 w-3.5" /> Price locked for 10 minutes
+                      </p>
+                    )}
+
+                    <section className="space-y-2" aria-label="Delivery and payment">
+                      <input
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="Delivery address"
+                        aria-label="Delivery address"
+                        className="input-field h-12 w-full rounded-[14px] px-4 text-sm"
+                      />
+                      <select
+                        value={paymentMethod}
+                        aria-label="Payment method"
+                        onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                        className="input-field h-12 w-full rounded-[14px] px-4 text-sm"
+                      >
+                        <option value="ONLINE">Online (UPI or card)</option>
+                        <option value="COD">Cash on delivery</option>
+                      </select>
+                    </section>
+                  </>
+                )}
+              </ElasticScrollContainer>
+
+              {cart.length > 0 && (
+                <div className="flex shrink-0 gap-2 bg-[var(--surface-1)] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+                  <Pressable
+                    disabled={busy}
+                    onClick={() => void handleLockQuote()}
+                    aria-label="Lock this price for 10 minutes"
+                    className="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] disabled:opacity-50"
+                  >
+                    <Lock className="h-4 w-4" />
+                  </Pressable>
+                  <Pressable
+                    disabled={busy}
+                    onClick={() => void handleCheckout()}
+                    className="apple-btn-primary flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-bold disabled:opacity-60"
+                  >
+                    {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                    <span>Checkout</span>
+                    <CountUp value={grandTotal} kind="inr" decimals={2} className="num-slashed" />
+                  </Pressable>
+                </div>
               )}
-            </ElasticScrollContainer>
-
-            {cart.length > 0 && (
-              <div className="p-4 border-t apple-hairline shrink-0 flex gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleLockQuote()}
-                  title="Lock 10-min quote"
-                  className="btn-tactile h-11 w-11 rounded-full bg-[var(--surface-3)] flex items-center justify-center cursor-pointer"
-                >
-                  <Lock className="w-4 h-4 text-[var(--ink-primary)]" />
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleCheckout()}
-                  className="flex-1 h-11 rounded-full apple-btn-primary text-sm font-bold flex items-center justify-center gap-2 cursor-pointer tabular-nums"
-                >
-                  {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>Checkout •</span>
-                  <AnimatedNumber value={grandTotal} decimals={2} prefix="₹" />
-                </button>
-              </div>
-            )}
-          </aside>
-        </div>
-      )}
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Modals & Sheets */}
       {storeInfo && (

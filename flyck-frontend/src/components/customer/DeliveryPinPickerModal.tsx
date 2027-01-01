@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MapContainer, Marker, Polygon, TileLayer, useMapEvents } from "react-leaflet";
 import L from "leaflet";
-import { X, Check } from "lucide-react";
+import { X, MapPin } from "lucide-react";
+import { Pressable } from "../../motion";
 
 const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
@@ -30,6 +31,10 @@ interface DeliveryPinPickerModalProps {
   onConfirm: (lat: number, lng: number) => void;
 }
 
+/**
+ * Concentric radii: panel 28px = map frame 16px + 12px padding.
+ * The map keeps Leaflet with OpenStreetMap tiles; only the chrome around it is styled.
+ */
 export default function DeliveryPinPickerModal({
   open,
   initialLat,
@@ -40,32 +45,48 @@ export default function DeliveryPinPickerModal({
 }: DeliveryPinPickerModalProps) {
   const [pin, setPin] = useState({ lat: initialLat, lng: initialLng });
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/45 p-0 md:p-4">
-      <div className="absolute inset-0 animate-apple-fade" onClick={onClose} aria-hidden="true" />
-      <div className="relative w-full md:max-w-2xl apple-sheet-glass border rounded-t-[24px] md:rounded-[24px] p-5 sm:p-6 space-y-4 animate-apple-sheet">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="font-display text-lg font-bold text-[var(--ink-primary)]">
-              Delivery Pin
-            </h3>
-            <p className="text-xs text-[var(--ink-secondary)] mt-1">
-              Tap inside the highlighted zone to set your exact drop location.
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 md:items-center md:p-4">
+      <div
+        className="absolute inset-0 animate-apple-fade bg-[var(--scrim)]"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Choose delivery pin"
+        style={{ boxShadow: "var(--rim), var(--shadow-overlay)" }}
+        className="animate-apple-sheet relative w-full max-h-[92dvh] space-y-3 overflow-y-auto rounded-t-[28px] bg-[var(--surface-2)] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:max-w-2xl md:rounded-[28px]"
+      >
+        <div className="flex items-start justify-between gap-3 px-2 pt-2">
+          <div className="min-w-0">
+            <h3 className="font-display text-lg font-bold text-[var(--ink-primary)]">Delivery pin</h3>
+            <p className="mt-0.5 text-sm text-[var(--ink-secondary)]">
+              Tap inside the shaded area to set exactly where we drop your order.
             </p>
           </div>
-          <button
-            type="button"
+          <Pressable
             onClick={onClose}
             aria-label="Close pin picker"
-            className="btn-tactile w-9 h-9 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] flex items-center justify-center cursor-pointer"
+            className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)]"
           >
-            <X className="w-4 h-4" />
-          </button>
+            <X className="h-4 w-4" />
+          </Pressable>
         </div>
 
-        <div className="h-80 rounded-[12px] overflow-hidden border border-[var(--border-subtle)]">
+        <div className="h-72 overflow-hidden rounded-[16px] bg-[var(--surface-3)] sm:h-80">
           <MapContainer center={[pin.lat, pin.lng]} zoom={13} className="h-full w-full">
             <TileLayer
               url={TILE_URL}
@@ -87,28 +108,34 @@ export default function DeliveryPinPickerModal({
           </MapContainer>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-          <span className="font-mono text-[var(--ink-secondary)] tabular-nums">
-            {pin.lat.toFixed(5)}, {pin.lng.toFixed(5)}
-          </span>
+        <div className="flex flex-col gap-3 rounded-[16px] bg-[var(--surface-3)] p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-2.5 text-sm text-[var(--ink-primary)]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--brand-soft)] text-[var(--brand-ink)]">
+              <MapPin className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block font-semibold">Drop location</span>
+              <span className="num-slashed block truncate text-xs text-[var(--ink-secondary)]">
+                {pin.lat.toFixed(5)}, {pin.lng.toFixed(5)}
+              </span>
+            </span>
+          </div>
           <div className="flex gap-2">
-            <button
-              type="button"
+            <Pressable
               onClick={onClose}
-              className="btn-tactile h-10 px-4 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] font-semibold cursor-pointer"
+              className="h-11 min-w-[44px] flex-1 cursor-pointer whitespace-nowrap rounded-full bg-[var(--surface-2)] px-5 text-sm font-semibold text-[var(--ink-primary)] sm:flex-none"
             >
               Cancel
-            </button>
-            <button
-              type="button"
+            </Pressable>
+            <Pressable
               onClick={() => {
                 onConfirm(pin.lat, pin.lng);
                 onClose();
               }}
-              className="h-10 px-5 rounded-full apple-btn-primary font-bold inline-flex items-center gap-1 cursor-pointer"
+              className="apple-btn-primary h-11 min-w-[44px] flex-1 cursor-pointer whitespace-nowrap rounded-full px-6 text-sm font-bold sm:flex-none"
             >
-              <Check className="w-4 h-4" /> Confirm pin
-            </button>
+              Confirm pin
+            </Pressable>
           </div>
         </div>
       </div>

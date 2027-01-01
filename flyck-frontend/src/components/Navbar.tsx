@@ -7,8 +7,10 @@ import {
   ShoppingBag,
   SlidersHorizontal,
   Sprout,
+  LifeBuoy,
 } from "lucide-react";
 import { opticalLogoSize } from "../lib/logo";
+import { useSearchShortcutLabel, useModifierLabel } from "../lib/platform";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import MorphIcon from "./ui/MorphIcon";
@@ -25,6 +27,7 @@ export interface NavbarProps {
   onOpenGoalPlan?: () => void;
   onOpenSharedCart?: () => void;
   onOpenCart?: () => void;
+  onOpenSupport?: () => void;
   onGoHome?: () => void;
   deliveryEtaMinutes?: number | null;
   storeArea?: string | null;
@@ -39,11 +42,14 @@ export default function Navbar({
   onOpenGoalPlan,
   onOpenSharedCart,
   onOpenCart,
+  onOpenSupport,
   onGoHome,
   deliveryEtaMinutes,
   storeArea,
   cartCount = 0,
 }: NavbarProps) {
+  const searchShortcut = useSearchShortcutLabel();
+  const modifier = useModifierLabel();
   const { auth, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const isCustomer = auth?.role === "CUSTOMER";
@@ -94,7 +100,7 @@ export default function Navbar({
           )}
         </div>
 
-        {/* Center: Desktop ⌘K Search Pill */}
+        {/* Center: desktop search pill */}
         {isCustomer && onOpenSearch && (
           <button
             type="button"
@@ -105,8 +111,8 @@ export default function Navbar({
               <Search className="w-3.5 h-3.5 shrink-0" />
               Search essentials, brands, dishes…
             </span>
-            <kbd className="px-2 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[10px] font-mono text-[var(--ink-muted)] shrink-0">
-              ⌘K
+            <kbd className="px-2 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
+              {searchShortcut}
             </kbd>
           </button>
         )}
@@ -159,11 +165,25 @@ export default function Navbar({
             />
           </button>
 
+          {isCustomer && onOpenSupport && (
+            <button
+              type="button"
+              onClick={onOpenSupport}
+              aria-label="Open Flyck Support"
+              className="expanding-btn expanding-keep btn-tactile h-9 min-w-9 px-2.5 rounded-full inline-flex items-center justify-center text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-3)] cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <LifeBuoy className="w-4 h-4 shrink-0" />
+              <span className="expanding-label hidden md:inline-grid">
+                <span>Help</span>
+              </span>
+            </button>
+          )}
+
           {/* Expanding utility button for Role Switcher */}
           <button
             type="button"
             onClick={onOpenCockpit}
-            title="Switch role (Ctrl + Shift + D)"
+            title={`Switch role (${modifier === "Ctrl" ? "Ctrl" : "Control"} + Shift + D)`}
             aria-label="Switch demo role"
             className="expanding-btn expanding-keep btn-tactile h-9 px-3 rounded-full inline-flex items-center justify-center text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] cursor-pointer"
           >

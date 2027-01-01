@@ -75,6 +75,7 @@
   --accent-soft: var(--gold-100);
   --accent-text-safe: var(--pine-700);
   --accent-border-safe: var(--pine-600);
+  --focus-ring: var(--pine-800); /* forest-pine ink: 9:1+ on every light surface */
 
   --status-success: oklch(0.46 0.12 150);
   --status-success-soft: oklch(0.46 0.12 150 / 0.1);
@@ -220,6 +221,7 @@
   --accent-soft: oklch(0.86 0.17 88 / 0.16);
   --accent-text-safe: var(--pine-300);
   --accent-border-safe: var(--pine-300);
+  --focus-ring: var(--pine-300); /* light pine ink on dark surfaces */
 
   --status-success: oklch(0.8 0.14 150);
   --status-success-soft: oklch(0.8 0.14 150 / 0.14);

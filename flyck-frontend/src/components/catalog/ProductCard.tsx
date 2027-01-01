@@ -4,7 +4,7 @@ import { Minus, Plus, Check, ChevronDown, Bell, BellOff } from "lucide-react";
 import type { CatalogProductCard, VariantOption } from "../../types/catalog";
 import { subscribeRestock, unsubscribeRestock } from "../../api/replenishment";
 import { formatINR } from "../../lib/format";
-import { CountUp, Pressable, Spotlight, TextMorph, spring } from "../../motion";
+import { CountUp, Pressable, TextMorph, spring } from "../../motion";
 import MorphIcon from "../ui/MorphIcon";
 import ProductMedia from "./ProductMedia";
 
@@ -155,7 +155,7 @@ export default function ProductCard({
   const showAddButton = qty === 0 || justAdded;
 
   return (
-    <Spotlight
+    <div
       role="article"
       aria-label={product.name}
       data-flip-key={product.sku}
@@ -228,7 +228,7 @@ export default function ProductCard({
                 aria-label={`Select pack size for ${product.name}`}
                 value={activeSku}
                 onChange={(e) => setSelectedVariantSku(e.target.value)}
-                className="appearance-none h-7 pr-6 pl-2.5 rounded-full text-[11px] font-medium bg-[var(--surface-3)] text-[var(--ink-primary)] cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] tabular-nums"
+                className="appearance-none h-7 pr-6 pl-2.5 rounded-full text-[11px] font-medium bg-[var(--surface-3)] text-[var(--ink-primary)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] tabular-nums"
               >
                 {product.variants?.map((v) => (
                   <option key={v.sku} value={v.sku}>
@@ -339,6 +339,6 @@ export default function ProductCard({
           )}
         </div>
       </div>
-    </Spotlight>
+    </div>
   );
 }

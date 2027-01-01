@@ -129,10 +129,10 @@ p {
   background-color: var(--accent-hover);
 }
 
-/* Focus: one consistent pine ring for keyboard users */
+/* Focus: one consistent pine ring for keyboard users. Dark pine ink on light, light pine on dark. */
 @layer base {
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline: 2px solid var(--accent-border-safe);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
 }
@@ -276,34 +276,6 @@ p {
 .collapse > .collapse-inner {
   min-height: 0;
   overflow: hidden;
-}
-
-/* Spotlight: pointer-following highlight. --spot-x / --spot-y are written by the component. */
-.spotlight {
-  position: relative;
-  isolation: isolate;
-}
-
-.spotlight::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(
-    240px circle at var(--spot-x, 50%) var(--spot-y, 50%),
-    var(--spotlight),
-    transparent 70%
-  );
-  transition: opacity var(--dur-base) var(--ease-out);
-  z-index: 1;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .spotlight:hover::after {
-    opacity: 1;
-  }
 }
 
 /* Genie dialog: native <dialog> so focus trap, Esc and inert background come from the platform */

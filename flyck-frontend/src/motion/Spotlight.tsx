@@ -2,14 +2,13 @@ import type { HTMLAttributes, PointerEvent } from "react";
 import { canHover } from "./tokens";
 
 /**
- * Soft highlight that follows the pointer across a card or banner.
- * The position is written straight to CSS variables in the pointermove handler, so there is
- * no React state and no re-render. The glow itself is drawn by `.spotlight::after`
- * in index.css and only shows on hover-capable pointers.
+ * Design-gallery only (/__design). Live app surfaces must not render a cursor-following glow.
+ * The highlight is painted straight onto the element from the pointermove handler, so it
+ * needs no stylesheet rule and no React state.
  */
 export default function Spotlight({
-  className = "",
   onPointerMove,
+  onPointerLeave,
   ...rest
 }: HTMLAttributes<HTMLDivElement>) {
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -17,9 +16,15 @@ export default function Spotlight({
     if (!canHover()) return;
     const el = event.currentTarget;
     const rect = el.getBoundingClientRect();
-    el.style.setProperty("--spot-x", `${event.clientX - rect.left}px`);
-    el.style.setProperty("--spot-y", `${event.clientY - rect.top}px`);
+    el.style.backgroundImage = `radial-gradient(240px circle at ${event.clientX - rect.left}px ${
+      event.clientY - rect.top
+    }px, var(--spotlight), transparent 70%)`;
   };
 
-  return <div className={`spotlight ${className}`} onPointerMove={handlePointerMove} {...rest} />;
+  const handlePointerLeave = (event: PointerEvent<HTMLDivElement>) => {
+    onPointerLeave?.(event);
+    event.currentTarget.style.backgroundImage = "";
+  };
+
+  return <div onPointerMove={handlePointerMove} onPointerLeave={handlePointerLeave} {...rest} />;
 }
