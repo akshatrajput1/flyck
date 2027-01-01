@@ -52,4 +52,7 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),
   ],
+  server: {
+    allowedHosts: [".vercel.run"],
+  },
 });
