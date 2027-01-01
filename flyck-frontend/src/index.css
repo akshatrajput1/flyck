@@ -1,7 +1,32 @@
 @import "tailwindcss";
+@import "./styles/fonts.css";
 @import "./styles/tokens.css";
 
+@theme inline {
+  --font-sans: var(--font-sans-stack);
+  --font-display: var(--font-display-stack);
+  --font-mono: var(--font-mono-stack);
+
+  --color-canvas: var(--surface-0);
+  --color-card: var(--surface-1);
+  --color-popup: var(--surface-2);
+  --color-chip: var(--surface-3);
+  --color-ink: var(--ink-primary);
+  --color-ink-2: var(--ink-secondary);
+  --color-ink-3: var(--ink-muted);
+  --color-line: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-success: var(--status-success);
+  --color-warn: var(--status-warn);
+  --color-danger: var(--status-danger);
+}
+
 html {
+  scrollbar-gutter: stable;
   background-color: var(--surface-0);
   color: var(--ink-primary);
   overflow-x: clip;
@@ -11,27 +36,36 @@ body {
   min-height: 100dvh;
   background-color: var(--surface-0);
   color: var(--ink-primary);
-  font-family:
-    -apple-system,
-    BlinkMacSystemFont,
-    "SF Pro Display",
-    "SF Pro Text",
-    "Inter",
-    system-ui,
-    sans-serif;
+  font-family: var(--font-sans-stack);
+  font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: clip;
   padding-bottom: env(safe-area-inset-bottom);
 }
 
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+/* Display face: Inter Display 600/700, tight tracking. Tailwind's `font-display` utility sets the family. */
 .font-display {
-  letter-spacing: -0.032em;
+  font-family: var(--font-display-stack);
+  letter-spacing: -0.03em;
   line-height: 1.08;
 }
 
-.tabular-nums {
+/* Numerals: tabular widths and slashed zero, so prices and counts never jitter or read as "O". */
+.tabular-nums,
+.num {
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "zero" 1;
 }
 
 /* View Transitions API — circular origin-based theme reveal */
@@ -69,6 +103,7 @@ body {
 .apple-card {
   background-color: var(--surface-1);
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card), var(--rim);
 }
 
 .apple-studio-well {
@@ -80,13 +115,14 @@ body {
   border-color: var(--border-subtle);
 }
 
-/* Primary CTA — #FFC928 fill with guaranteed #1C1D20 ink */
+/* Primary CTA: golden fill with pine-950 ink and an amber glow */
 .apple-btn-primary {
   background-color: var(--accent);
   color: var(--accent-ink);
+  box-shadow: var(--shadow-accent);
   transition:
-    background-color var(--dur-fast) var(--ease-craft),
-    transform 180ms var(--ease-spring);
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-spring-snap) var(--ease-spring-snap);
   will-change: transform;
 }
 
@@ -94,18 +130,26 @@ body {
   background-color: var(--accent-hover);
 }
 
+/* Focus: one consistent pine ring for keyboard users. Dark pine ink on light, light pine on dark. */
+@layer base {
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
 .apple-btn-primary:active:not(:disabled),
 .btn-tactile:active:not(:disabled) {
-  transform: scale(0.965);
-  transition: transform 80ms ease-out;
+  transform: scale(0.96);
+  transition: transform var(--dur-press) var(--ease-out);
 }
 
 .btn-tactile {
   transition:
-    background-color var(--dur-fast) var(--ease-craft),
-    border-color var(--dur-fast) var(--ease-craft),
-    color var(--dur-fast) var(--ease-craft),
-    transform 220ms var(--ease-spring);
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-spring-snap) var(--ease-spring-snap);
   will-change: transform;
 }
 
@@ -120,6 +164,141 @@ body {
 
 .apple-snap-item {
   scroll-snap-align: start;
+}
+
+/* Prices: tabular figures with slashed zero so columns of amounts line up */
+.num-slashed {
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+/* ShelfCarousel: proximity snap, hidden scrollbar, wheel and trackpad scroll stay native */
+.shelf-track {
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.shelf-track::-webkit-scrollbar {
+  display: none;
+}
+
+.shelf-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 56px;
+  z-index: 10;
+  pointer-events: none;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+.shelf-fade[data-side="left"] {
+  left: 0;
+  background: linear-gradient(to right, var(--surface-0), transparent);
+}
+
+.shelf-fade[data-side="right"] {
+  right: 0;
+  background: linear-gradient(to left, var(--surface-0), transparent);
+}
+
+/* Arrows only exist on desktop with a fine hover pointer; touch keeps swipe + snap */
+.shelf-arrow {
+  display: none;
+  position: absolute;
+  top: 50%;
+  z-index: 20;
+  margin-top: -22px;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+.shelf-arrow[data-side="left"] {
+  left: -14px;
+}
+
+.shelf-arrow[data-side="right"] {
+  right: -14px;
+}
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .shelf-arrow {
+    display: block;
+  }
+}
+
+.shelf-arrow[data-hidden="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.shelf-arrow-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--surface-2);
+  color: var(--brand-ink);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-popover), var(--rim);
+  cursor: pointer;
+}
+
+.shelf-arrow-btn > svg {
+  transform: translateY(-0.5px);
+}
+
+/* Mobile: keep the Help, Roles and Sign out labels visible where hover does not exist */
+@media (hover: none) {
+  .expanding-keep .expanding-label {
+    grid-template-columns: 1fr;
+    opacity: 1;
+    margin-left: 6px;
+  }
+}
+
+/* Collapse: animates a row open or shut without touching height (grid 0fr <-> 1fr) */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--dur-base) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.collapse > .collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Genie dialog: native <dialog> so focus trap, Esc and inert background come from the platform */
+dialog.genie {
+  margin: auto; /* Tailwind's preflight zeroes dialog margins, which un-centers modal dialogs */
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+}
+
+dialog.genie::backdrop {
+  background: var(--scrim);
+  opacity: 0;
+  transition: opacity var(--dur-panel) var(--ease-out);
+}
+
+dialog.genie[data-state="open"]::backdrop {
+  opacity: 1;
 }
 
 .input-field {

@@ -1,18 +1,37 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { ToastProvider } from "./components/Toast";
 import Navbar from "./components/Navbar";
 import CockpitModal from "./components/CockpitModal";
 import ErrorBoundary from "./components/ErrorBoundary";
-import PolicyPage, { resolvePolicyFromLocation, type PolicySlug } from "./pages/PolicyPage";
+import { FlyckSplash } from "./components/FlyckSplash";
+import PolicyPage, {
+  resolvePolicyFromLocation,
+  type PolicySlug,
+} from "./pages/PolicyPage";
 
 const AuthPage = lazy(() => import("./pages/AuthPage"));
 const CustomerPage = lazy(() => import("./pages/CustomerPage"));
 const PickerPage = lazy(() => import("./pages/PickerPage"));
 const RiderPage = lazy(() => import("./pages/RiderPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
+
+const SPLASH_SEEN_KEY = "flyck_splash_seen";
+
+/** Plays once per tab session. Open any URL with `?splash=1` to replay it on demand. */
+function shouldShowSplash(): boolean {
+  if (new URLSearchParams(window.location.search).get("splash") === "1") {
+    return true;
+  }
+  try {
+    return sessionStorage.getItem(SPLASH_SEEN_KEY) !== "1";
+  } catch {
+    return true;
+  }
+}
 
 function PageFallback() {
   return (
@@ -58,7 +77,19 @@ function RoleRouter({ onOpenCockpit }: { onOpenCockpit: () => void }) {
 
 export default function App() {
   const [cockpitOpen, setCockpitOpen] = useState(false);
-  const [policySlug, setPolicySlug] = useState<PolicySlug | null>(() => resolvePolicyFromLocation());
+  const [policySlug, setPolicySlug] = useState<PolicySlug | null>(() =>
+    resolvePolicyFromLocation(),
+  );
+  const [showSplash, setShowSplash] = useState(shouldShowSplash);
+
+  const handleSplashComplete = useCallback(() => {
+    try {
+      sessionStorage.setItem(SPLASH_SEEN_KEY, "1");
+    } catch {
+      /* storage blocked */
+    }
+    setShowSplash(false);
+  }, []);
 
   useEffect(() => {
     const onHashChange = () => setPolicySlug(resolvePolicyFromLocation());
@@ -95,6 +126,11 @@ export default function App() {
                 open={cockpitOpen}
                 onClose={() => setCockpitOpen(false)}
               />
+              <AnimatePresence>
+                {showSplash && (
+                  <FlyckSplash onComplete={handleSplashComplete} />
+                )}
+              </AnimatePresence>
             </div>
           </ToastProvider>
         </AuthProvider>

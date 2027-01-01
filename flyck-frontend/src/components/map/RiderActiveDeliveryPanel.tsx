@@ -322,8 +322,8 @@ export function RiderActiveDeliveryPanel({
   return (
     <div className="rounded-[12px] bg-[var(--surface-3)] border border-[var(--border-subtle)] p-3 space-y-3">
       {/* Telemetry + Simulator Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex min-w-0 items-center gap-2">
           <span
             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide shrink-0 ${
               isSimulating
@@ -342,7 +342,7 @@ export function RiderActiveDeliveryPanel({
                   ? "Arrived"
                   : "OSRM Ready"}
           </span>
-          <span className="font-semibold text-[var(--ink-primary)] truncate">
+          <span className="num-slashed font-semibold text-[var(--ink-primary)] truncate">
             {formatDistance(remainingMeters)} left • ETA{" "}
             {formatEta(remainingRealSec)}
             {isSimulating && remainingRealSec > 0 && (
@@ -357,13 +357,15 @@ export function RiderActiveDeliveryPanel({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Speed Selector */}
-          <div className="inline-flex rounded-full bg-[var(--surface-2)] border border-[var(--border-subtle)] p-1">
+          <div className="inline-flex rounded-full bg-[var(--surface-2)] border border-[var(--border-subtle)] p-0.5">
             {SPEED_OPTIONS.map((spd) => (
               <button
                 key={spd}
                 type="button"
+                aria-label={`Simulation speed ${spd}x`}
+                aria-pressed={speedMultiplier === spd}
                 onClick={() => setSpeedMultiplier(spd)}
-                className={`btn-tactile px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
+                className={`btn-tactile h-11 min-w-[44px] px-2.5 rounded-full num-slashed text-xs font-bold cursor-pointer transition-colors ${
                   speedMultiplier === spd
                     ? "bg-[var(--ink-primary)] text-[var(--ink-inverse)]"
                     : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -378,7 +380,7 @@ export function RiderActiveDeliveryPanel({
             type="button"
             disabled={routeLoading}
             onClick={() => onToggleSim(!isSimulating)}
-            className={`btn-tactile inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold cursor-pointer disabled:opacity-50 ${
+            className={`btn-tactile inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs font-bold cursor-pointer disabled:opacity-50 ${
               isSimulating
                 ? "bg-[var(--accent)] text-[var(--accent-ink)]"
                 : "bg-[var(--ink-primary)] text-[var(--ink-inverse)]"
@@ -399,7 +401,7 @@ export function RiderActiveDeliveryPanel({
             type="button"
             onClick={handleReset}
             aria-label="Reset route simulation"
-            className="btn-tactile p-2 rounded-full bg-[var(--surface-2)] hover:bg-[var(--surface-1)] text-[var(--ink-primary)] border border-[var(--border-subtle)] cursor-pointer"
+            className="btn-tactile inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] hover:bg-[var(--surface-1)] text-[var(--ink-primary)] border border-[var(--border-subtle)] cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
@@ -408,7 +410,7 @@ export function RiderActiveDeliveryPanel({
             type="button"
             disabled={manualSending}
             onClick={() => void handleManualPing()}
-            className="btn-tactile inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[var(--surface-2)] hover:bg-[var(--surface-1)] text-[var(--ink-primary)] border border-[var(--border-strong)] text-xs font-bold cursor-pointer disabled:opacity-50"
+            className="btn-tactile inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--surface-2)] hover:bg-[var(--surface-1)] px-4 text-[var(--ink-primary)] border border-[var(--border-strong)] text-xs font-bold cursor-pointer disabled:opacity-50"
           >
             <Navigation className="w-3.5 h-3.5" /> Ping GPS
           </button>

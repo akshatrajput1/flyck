@@ -1,8 +1,10 @@
-﻿import { useState } from "react";
-import { X, Plus, Copy, Lock, CheckCircle2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { X, Plus, Copy, Lock } from "lucide-react";
 import { apiFetch, getErrorMessage } from "../../api/client";
 import { useStompTopic } from "../../hooks/useStompTopic";
 import { useToast } from "../Toast";
+import { CountUp, GenieDialog, Pressable, SegmentedTabs, TextMorph } from "../../motion";
+import CheckmarkDraw from "../ui/CheckmarkDraw";
 import type { SharedCartSession, StoreCatalogItem } from "../../types/flyck";
 
 interface SharedCartModalProps {
@@ -33,6 +35,10 @@ export default function SharedCartModal({
   const [splitMode, setSplitMode] = useState<"EQUAL" | "BY_ITEM">("EQUAL");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
   useStompTopic<SharedCartSession>(
     open && session ? `/topic/cart.${session.sessionId}` : null,
@@ -41,8 +47,6 @@ export default function SharedCartModal({
       if (updated.committedOrderReference) onOrderCommitted();
     },
   );
-
-  if (!open) return null;
 
   const createSession = async () => {
     setBusy(true);
@@ -154,200 +158,228 @@ export default function SharedCartModal({
     }
   };
 
+  const copySession = () => {
+    if (!session) return;
+    void navigator.clipboard?.writeText(session.sessionId);
+    setCopied(true);
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopied(false), 1800);
+    showToast("Session ID copied", "info");
+  };
+
+  const FIELD = "input-field w-full h-11 px-3 rounded-[12px] text-sm";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/40 p-0 md:p-4">
-      <div className="absolute inset-0" onClick={onClose} aria-hidden="true" />
-      <div className="relative w-full md:max-w-xl max-h-[90dvh] overflow-y-auto apple-sheet-glass border rounded-t-[18px] md:rounded-[18px] p-5 space-y-4 text-xs animate-apple-sheet">
-        <div className="flex items-center justify-between">
-          <h3 className="font-display text-lg font-bold text-[var(--flyck-text)]">
-            Shared Cart & Split UPI
-          </h3>
-          <button
-            type="button"
+    <GenieDialog
+      open={open}
+      onClose={onClose}
+      label="Shared cart"
+      className="fixed inset-x-0 bottom-0 md:static md:mx-auto md:w-[min(36rem,calc(100vw-2rem))]"
+    >
+      <div className="max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-[24px] bg-[var(--surface-1)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-[var(--ink-primary)] shadow-[0_-1px_0_var(--border-subtle)] md:rounded-[24px] md:p-6">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <h2 className="font-display text-xl font-bold text-balance">Shop together, split the bill</h2>
+            <p className="text-sm text-[var(--ink-secondary)]">
+              Friends add items to one cart and each pays their share by UPI.
+            </p>
+          </div>
+          <Pressable
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-[var(--flyck-studio)] flex items-center justify-center cursor-pointer"
+            aria-label="Close"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-3)] cursor-pointer"
           >
-            <X className="w-4 h-4" />
-          </button>
+            <X className="h-4 w-4" />
+          </Pressable>
         </div>
 
         {error && (
-          <div className="p-3 rounded-[12px] bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)] font-medium">
+          <div
+            role="alert"
+            className="mt-4 rounded-[12px] bg-[var(--flyck-danger-soft)] p-3 text-xs font-medium text-[var(--flyck-danger)]"
+          >
             {error}
           </div>
         )}
 
         {!session ? (
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div className="p-4 rounded-[14px] bg-[var(--flyck-studio)] space-y-3">
-              <div className="font-semibold text-sm text-[var(--flyck-text)]">
-                Start a session
-              </div>
-              <p className="text-[var(--flyck-text-secondary)]">
-                Invite friends to add items and split the bill via UPI links.
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="space-y-3 rounded-[16px] bg-[var(--surface-3)] p-4">
+              <h3 className="text-sm font-semibold">Start a new cart</h3>
+              <p className="text-sm text-[var(--ink-secondary)]">
+                You get a code to share with friends.
               </p>
-              <button
-                type="button"
+              <Pressable
                 disabled={busy}
                 onClick={() => void createSession()}
-                className="w-full h-10 rounded-full apple-btn-primary font-semibold cursor-pointer"
+                className="apple-btn-primary flex h-11 w-full items-center justify-center rounded-full text-sm font-bold cursor-pointer disabled:opacity-60"
               >
                 Create cart
-              </button>
+              </Pressable>
             </div>
             <form
               onSubmit={(e) => void joinSession(e)}
-              className="p-4 rounded-[14px] bg-[var(--flyck-studio)] space-y-3"
+              className="space-y-3 rounded-[16px] bg-[var(--surface-3)] p-4"
             >
-              <div className="font-semibold text-sm text-[var(--flyck-text)]">
-                Join by code
-              </div>
+              <h3 className="text-sm font-semibold">Join with a code</h3>
               <input
                 value={joinIdInput}
                 onChange={(e) => setJoinIdInput(e.target.value)}
-                placeholder="Session ID (SC-...)"
-                className="input-field w-full h-10 px-3 rounded-[10px] font-mono uppercase"
+                aria-label="Cart ID"
+                placeholder="Cart ID, for example SC-1234"
+                className={`${FIELD} uppercase`}
               />
               <input
                 value={inviteCodeInput}
                 onChange={(e) => setInviteCodeInput(e.target.value)}
+                aria-label="Invite code"
                 placeholder="Invite code"
-                className="input-field w-full h-10 px-3 rounded-[10px] font-mono"
+                className={FIELD}
               />
-              <button
+              <Pressable
                 type="submit"
                 disabled={busy}
-                className="w-full h-10 rounded-full border border-[var(--flyck-border-strong)] bg-[var(--flyck-surface)] font-semibold cursor-pointer"
+                className="flex h-11 w-full items-center justify-center rounded-full bg-[var(--surface-2)] text-sm font-semibold cursor-pointer disabled:opacity-60"
               >
-                Join session
-              </button>
+                Join cart
+              </Pressable>
             </form>
           </div>
         ) : (
-          <div className="space-y-4">
-            <div className="p-3 rounded-[12px] bg-[var(--flyck-studio)] flex items-center justify-between gap-2">
-              <div>
-                <div className="font-mono font-bold text-[var(--flyck-text)]">
-                  {session.sessionId} • {session.status}
+          <div className="mt-4 space-y-4">
+            <div className="flex items-center justify-between gap-3 rounded-[16px] bg-[var(--surface-3)] p-4">
+              <div className="min-w-0">
+                <div className="num-slashed text-sm font-bold">
+                  {session.sessionId} <span className="font-medium text-[var(--ink-secondary)]">• {session.status}</span>
                 </div>
-                <div className="font-mono text-[11px] text-[var(--flyck-accent-text)]">
-                  Invite: {session.inviteCode}
+                <div className="num-slashed text-xs text-[var(--flyck-accent-text)]">
+                  Invite code {session.inviteCode}
                 </div>
-                <div className="text-[var(--flyck-text-secondary)]">
+                <div className="truncate text-xs text-[var(--ink-secondary)]">
                   {session.members.map((m) => m.name).join(", ")}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(session.sessionId);
-                  showToast("Session ID copied", "info");
-                }}
-                className="h-8 px-3 rounded-full bg-[var(--flyck-surface)] border apple-hairline font-semibold inline-flex items-center gap-1 cursor-pointer"
+              <Pressable
+                onClick={copySession}
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full bg-[var(--surface-2)] px-4 text-sm font-semibold cursor-pointer"
               >
-                <Copy className="w-3 h-3" /> Copy
-              </button>
+                {copied ? (
+                  <CheckmarkDraw size={16} ariaLabel="Copied" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
+                <TextMorph text={copied ? "Copied" : "Copy ID"} />
+              </Pressable>
             </div>
 
             {session.status === "OPEN" && catalog.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
-                {catalog.filter((c) => c.inStock).slice(0, 8).map((c) => {
-                  const qty = session.items.find((i) => i.sku === c.sku)?.quantity ?? 0;
-                  return (
-                    <button
-                      key={c.sku}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void addItem(c.sku, qty + 1)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border apple-hairline bg-[var(--flyck-surface)] text-[var(--flyck-text)] cursor-pointer"
-                    >
-                      <Plus className="w-3 h-3 text-[var(--flyck-accent-text)]" />
-                      {c.name}
-                    </button>
-                  );
-                })}
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-[var(--ink-secondary)]">Quick add</h3>
+                <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto">
+                  {catalog.filter((c) => c.inStock).slice(0, 8).map((c) => {
+                    const qty = session.items.find((i) => i.sku === c.sku)?.quantity ?? 0;
+                    return (
+                      <Pressable
+                        key={c.sku}
+                        disabled={busy}
+                        onClick={() => void addItem(c.sku, qty + 1)}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--surface-3)] px-4 text-sm cursor-pointer disabled:opacity-60"
+                      >
+                        <Plus className="h-4 w-4 text-[var(--flyck-accent-text)]" />
+                        {c.name}
+                      </Pressable>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
-            <div className="divide-y apple-hairline">
+            <ul className="space-y-2">
               {session.items.map((item) => (
-                <div key={item.sku} className="py-2 flex items-center justify-between">
-                  <div>
-                    <div className="font-semibold text-[var(--flyck-text)]">
-                      {item.quantity} × {item.productName}
+                <li
+                  key={item.sku}
+                  className="flex items-center justify-between gap-3 rounded-[12px] bg-[var(--surface-3)] px-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold">
+                      <span className="num-slashed">{item.quantity}</span> × {item.productName}
                     </div>
-                    <div className="text-[11px] text-[var(--flyck-text-secondary)]">
+                    <div className="truncate text-xs text-[var(--ink-secondary)]">
                       Added by {item.addedByName}
                     </div>
                   </div>
-                  <div className="font-bold tabular-nums">
+                  <div className="num-slashed shrink-0 text-sm font-bold">
                     ₹{(Number(item.unitPrice) * item.quantity).toFixed(2)}
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
 
             {session.status === "OPEN" && session.items.length > 0 && (
-              <div className="flex items-center justify-between gap-2">
-                <select
+              <div className="space-y-3">
+                <SegmentedTabs
+                  label="How to split"
                   value={splitMode}
-                  onChange={(e) => setSplitMode(e.target.value as "EQUAL" | "BY_ITEM")}
-                  className="input-field h-10 px-3 rounded-[10px]"
-                >
-                  <option value="EQUAL">Split equally</option>
-                  <option value="BY_ITEM">Split by item</option>
-                </select>
-                <button
-                  type="button"
+                  fullWidth
+                  onChange={(id) => setSplitMode(id as "EQUAL" | "BY_ITEM")}
+                  tabs={[
+                    { id: "EQUAL", label: "Split equally" },
+                    { id: "BY_ITEM", label: "Split by item" },
+                  ]}
+                />
+                <Pressable
                   disabled={busy}
                   onClick={() => void lockSplit()}
-                  className="h-10 px-4 rounded-full apple-btn-primary font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="apple-btn-primary flex h-12 w-full items-center justify-center gap-2 rounded-full text-sm font-bold cursor-pointer disabled:opacity-60"
                 >
-                  <Lock className="w-3.5 h-3.5" /> Lock & split UPI
-                </button>
+                  <Lock className="h-4 w-4" /> Lock cart and split
+                </Pressable>
               </div>
             )}
 
             {session.splitShares.length > 0 && (
               <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-[var(--ink-secondary)]">Each person pays</h3>
                 {session.splitShares.map((sh) => (
                   <div
                     key={sh.userId}
-                    className="p-3 rounded-[12px] bg-[var(--flyck-studio)] flex items-center justify-between gap-2"
+                    className="flex items-center justify-between gap-3 rounded-[12px] bg-[var(--surface-3)] p-3"
                   >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[var(--flyck-text)]">{sh.name}</div>
-                      <div className="font-mono text-[10px] text-[var(--flyck-text-secondary)] truncate max-w-[240px]">
-                        {sh.upiDeepLink}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-semibold">{sh.name}</div>
+                      <div
+                        className={`text-xs font-medium ${sh.status === "PAID" ? "text-[var(--flyck-accent-text)]" : "text-[var(--flyck-warn)]"}`}
+                      >
+                        {sh.status === "PAID" ? "Paid" : "Waiting to pay"}
                       </div>
                     </div>
-                    <div className="text-right tabular-nums shrink-0">
-                      <div className="font-bold">₹{sh.amountInr}</div>
-                      <div className={`text-[10px] font-semibold ${sh.status === "PAID" ? "text-[var(--flyck-accent-text)]" : "text-[var(--flyck-warn)]"}`}>
-                        {sh.status}
-                      </div>
+                    <div className="num-slashed shrink-0 text-base font-bold">
+                      <CountUp value={Number(sh.amountInr)} kind="inr" />
                     </div>
                   </div>
                 ))}
-                {session.status === "PAYMENT_LOCKED" && (
-                  demoPaymentsEnabled ? (
-                    <button
-                      type="button"
+                {session.status === "PAYMENT_LOCKED" &&
+                  (demoPaymentsEnabled ? (
+                    <Pressable
                       disabled={busy}
                       onClick={() => void payMyShare()}
-                      className="w-full h-11 rounded-full apple-btn-primary font-semibold cursor-pointer"
+                      className="apple-btn-primary flex h-12 w-full items-center justify-center rounded-full text-sm font-bold cursor-pointer disabled:opacity-60"
                     >
                       Pay my share
-                    </button>
+                    </Pressable>
                   ) : (
-                    <div className="p-3 rounded-[12px] bg-[var(--flyck-studio)] text-[var(--flyck-text-secondary)] font-medium">
-                      Share payment confirmation is disabled in this deployment. Split payments settle via the payment gateway webhook.
+                    <div className="rounded-[12px] bg-[var(--surface-3)] p-3 text-sm text-[var(--ink-secondary)]">
+                      Paying your share from here is switched off in this deployment. Shares are
+                      confirmed automatically once the payment goes through.
                     </div>
-                  )
-                )}
+                  ))}
                 {session.status === "SETTLED" && (
-                  <div className="p-3 rounded-[12px] bg-[var(--flyck-accent-soft)] text-[var(--flyck-accent-text)] font-semibold flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4" /> Dispatched: {session.committedOrderReference}
+                  <div className="flex items-center gap-2 rounded-[12px] bg-[var(--flyck-accent-soft)] p-3 text-sm font-semibold text-[var(--flyck-accent-text)]">
+                    <CheckmarkDraw size={18} ariaLabel="Order placed" />
+                    <span>
+                      Order placed:{" "}
+                      <span className="num-slashed">{session.committedOrderReference}</span>
+                    </span>
                   </div>
                 )}
               </div>
@@ -355,6 +387,6 @@ export default function SharedCartModal({
           </div>
         )}
       </div>
-    </div>
+    </GenieDialog>
   );
 }

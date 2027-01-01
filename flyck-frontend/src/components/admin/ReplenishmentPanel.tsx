@@ -21,6 +21,7 @@ import { getErrorMessage } from "../../api/client";
 import { useStompTopic } from "../../hooks/useStompTopic";
 import { useToast } from "../Toast";
 import AnimatedNumber from "../ui/AnimatedNumber";
+import GenieDialog from "../../motion/GenieDialog";
 
 const STATUS_FILTERS: Array<{ label: string; value: PoStatus | "ALL" }> = [
   { label: "All", value: "ALL" },
@@ -38,7 +39,7 @@ const STATUS_STYLE: Record<PoStatus, string> = {
   IN_TRANSIT: "bg-[var(--accent-soft)] text-[var(--ink-primary)] border border-[var(--accent-border-safe)]",
   PARTIALLY_RECEIVED: "bg-[var(--surface-3)] text-[var(--ink-primary)] border border-[var(--border-strong)]",
   RECEIVED: "bg-[var(--surface-3)] text-[var(--ink-secondary)]",
-  CANCELLED: "bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)]",
+  CANCELLED: "bg-[var(--status-danger-soft)] text-[var(--status-danger)]",
 };
 
 function formatEta(iso?: string | null) {
@@ -140,8 +141,10 @@ export default function ReplenishmentPanel() {
       await fn();
       showToast(successMsg);
       await refresh();
+      return true;
     } catch (err: unknown) {
       setError(getErrorMessage(err));
+      return false;
     } finally {
       setBusyPo(null);
     }
@@ -162,7 +165,7 @@ export default function ReplenishmentPanel() {
       setError("Enter a valid received quantity.");
       return;
     }
-    await runAction(
+    const ok = await runAction(
       grnTarget.poNumber,
       () =>
         receivePoGrn(grnTarget.poNumber, {
@@ -172,7 +175,7 @@ export default function ReplenishmentPanel() {
         }),
       `GRN recorded for ${grnTarget.poNumber} (+${qty} units)`,
     );
-    setGrnTarget(null);
+    if (ok) setGrnTarget(null);
   };
 
   const submitCreatePo = async (e: React.FormEvent) => {
@@ -198,35 +201,35 @@ export default function ReplenishmentPanel() {
   return (
     <div className="space-y-5">
       {error && (
-        <div role="alert" className="p-3.5 rounded-[14px] bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)] text-xs font-medium">
+        <div role="alert" className="p-3.5 rounded-[14px] bg-[var(--status-danger-soft)] text-[var(--status-danger)] text-xs font-medium">
           {error}
         </div>
       )}
 
       {kpis && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
-          <div className="apple-card rounded-[20px] p-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="apple-card min-w-0 rounded-[20px] p-4">
             <div className="text-xs text-[var(--ink-secondary)]">Stockout SKUs</div>
-            <div className="text-2xl font-bold text-[var(--ink-primary)] mt-1">
-              <AnimatedNumber value={kpis.stockoutSkus} />
+            <div className="num-slashed text-xl font-bold text-[var(--ink-primary)] mt-1 sm:text-2xl">
+              <AnimatedNumber value={kpis.stockoutSkus} className="num-slashed" />
             </div>
           </div>
-          <div className="apple-card rounded-[20px] p-4">
+          <div className="apple-card min-w-0 rounded-[20px] p-4">
             <div className="text-xs text-[var(--ink-secondary)]">Open POs</div>
-            <div className="text-2xl font-bold text-[var(--ink-primary)] mt-1">
-              <AnimatedNumber value={kpis.openPoCount} />
+            <div className="num-slashed text-xl font-bold text-[var(--ink-primary)] mt-1 sm:text-2xl">
+              <AnimatedNumber value={kpis.openPoCount} className="num-slashed" />
             </div>
           </div>
-          <div className="apple-card rounded-[20px] p-4">
+          <div className="apple-card min-w-0 rounded-[20px] p-4">
             <div className="text-xs text-[var(--ink-secondary)]">In-transit value</div>
-            <div className="text-2xl font-bold text-[var(--ink-primary)] mt-1">
-              <AnimatedNumber value={Number(kpis.inTransitValueInr)} decimals={0} prefix="₹" />
+            <div className="num-slashed text-xl font-bold leading-tight text-[var(--ink-primary)] mt-1 sm:text-2xl">
+              <AnimatedNumber value={Number(kpis.inTransitValueInr)} decimals={0} prefix="₹" className="num-slashed" />
             </div>
           </div>
-          <div className="apple-card rounded-[20px] p-4">
+          <div className="apple-card min-w-0 rounded-[20px] p-4">
             <div className="text-xs text-[var(--ink-secondary)]">Avg fill rate</div>
-            <div className="text-2xl font-bold text-[var(--ink-primary)] mt-1">
-              <AnimatedNumber value={kpis.avgFillRatePercent} decimals={1} suffix="%" />
+            <div className="num-slashed text-xl font-bold text-[var(--ink-primary)] mt-1 sm:text-2xl">
+              <AnimatedNumber value={kpis.avgFillRatePercent} decimals={1} suffix="%" className="num-slashed" />
             </div>
           </div>
         </div>
@@ -236,7 +239,7 @@ export default function ReplenishmentPanel() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-bold text-[var(--ink-primary)] inline-flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-[var(--flyck-accent-text)]" />
+              <Clock className="w-4 h-4 text-[var(--accent-text-safe)]" />
               Expiring Soon — Clearance Markdown
             </h2>
             <p className="text-xs text-[var(--ink-secondary)] mt-0.5">
@@ -258,21 +261,21 @@ export default function ReplenishmentPanel() {
                 <div key={b.batchId} className="py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-[var(--ink-primary)] truncate">{b.productName}</span>
-                      <span className="font-mono text-[11px] text-[var(--ink-muted)]">{b.sku}</span>
+                      <span className="font-medium text-[var(--ink-primary)] break-words">{b.productName}</span>
+                      <span className="num-slashed font-mono text-[11px] text-[var(--ink-muted)]">{b.sku}</span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-soft)] text-[var(--ink-primary)] border border-[var(--accent-border-safe)]">
                         {b.freshnessLabel}
                       </span>
                       {b.clearanceDiscountPct && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent)] text-[var(--accent-ink)] tabular-nums">
+                        <span className="num-slashed px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent)] text-[var(--accent-ink)]">
                           -{b.clearanceDiscountPct}% CLEARANCE
                         </span>
                       )}
                     </div>
-                    <div className="text-[var(--ink-secondary)] tabular-nums">
+                    <div className="num-slashed text-[var(--ink-secondary)] break-words">
                       Batch {b.batchCode} • Exp {b.expiryDate} • Qty {b.availableQuantity} • Store #{b.storeId}
                     </div>
-                    <div className="text-[var(--ink-secondary)] tabular-nums">
+                    <div className="num-slashed text-[var(--ink-secondary)]">
                       Price {formatInr(b.sellingPrice)}
                       {b.clearancePrice != null && (
                         <span className="ml-1.5 font-semibold text-[var(--ink-primary)]">
@@ -290,7 +293,7 @@ export default function ReplenishmentPanel() {
                           type="button"
                           disabled={busy}
                           onClick={() => void applyMarkdown(b.batchId, pct)}
-                          className={`btn-tactile h-8 px-2.5 rounded-full font-semibold tabular-nums cursor-pointer disabled:opacity-50 ${
+                          className={`btn-tactile h-11 min-w-[44px] shrink-0 whitespace-nowrap px-3 rounded-full num-slashed font-semibold cursor-pointer disabled:opacity-50 ${
                             active
                               ? "bg-[var(--accent)] text-[var(--accent-ink)] border border-[var(--accent)]"
                               : "bg-[var(--surface-3)] text-[var(--ink-primary)] border apple-hairline"
@@ -310,7 +313,7 @@ export default function ReplenishmentPanel() {
               <button
                 type="button"
                 onClick={() => setShowAllExpiring((v) => !v)}
-                className="h-8 px-3.5 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] border apple-hairline text-xs font-semibold cursor-pointer tabular-nums"
+                className="btn-tactile h-11 px-4 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] border apple-hairline text-xs font-semibold cursor-pointer num-slashed"
               >
                 {showAllExpiring
                   ? "Show fewer batches"
@@ -332,18 +335,18 @@ export default function ReplenishmentPanel() {
               Closed-loop replenishment: low stock auto-triggers POs; receiving GRN creates fresh FEFO batches.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void refresh()}
-              className="btn-tactile h-9 px-3 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-tactile h-11 shrink-0 whitespace-nowrap px-4 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" /> Refresh
             </button>
             <button
               type="button"
               onClick={() => setShowCreate((v) => !v)}
-              className="btn-tactile h-9 px-4 rounded-full apple-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-tactile h-11 shrink-0 whitespace-nowrap px-4 rounded-full apple-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" /> New PO
             </button>
@@ -351,7 +354,7 @@ export default function ReplenishmentPanel() {
         </div>
 
         {showCreate && (
-          <form onSubmit={submitCreatePo} className="p-4 rounded-[14px] bg-[var(--surface-2)] border apple-hairline grid sm:grid-cols-5 gap-2.5 text-xs">
+          <form onSubmit={submitCreatePo} className="p-4 rounded-[14px] bg-[var(--surface-2)] border apple-hairline grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-xs">
             <input
               required
               type="number"
@@ -359,19 +362,19 @@ export default function ReplenishmentPanel() {
               placeholder="Store ID"
               value={createDraft.storeId}
               onChange={(e) => setCreateDraft({ ...createDraft, storeId: e.target.value })}
-              className="input-field h-9 px-2.5 rounded-[8px] tabular-nums"
+              className="input-field h-11 px-2.5 rounded-[8px] num-slashed"
             />
             <input
               required
               placeholder="SKU (e.g. FLY-01-...)"
               value={createDraft.sku}
               onChange={(e) => setCreateDraft({ ...createDraft, sku: e.target.value })}
-              className="input-field h-9 px-2.5 rounded-[8px]"
+              className="input-field h-11 px-2.5 rounded-[8px] font-mono num-slashed"
             />
             <select
               value={createDraft.supplierId}
               onChange={(e) => setCreateDraft({ ...createDraft, supplierId: e.target.value })}
-              className="input-field h-9 px-2 rounded-[8px]"
+              className="input-field h-11 px-2 rounded-[8px]"
             >
               <option value="">Auto supplier</option>
               {suppliers.map((s) => (
@@ -385,9 +388,9 @@ export default function ReplenishmentPanel() {
               placeholder="Qty"
               value={createDraft.orderedQuantity}
               onChange={(e) => setCreateDraft({ ...createDraft, orderedQuantity: e.target.value })}
-              className="input-field h-9 px-2.5 rounded-[8px] tabular-nums"
+              className="input-field h-11 px-2.5 rounded-[8px] num-slashed"
             />
-            <button type="submit" className="h-9 rounded-full apple-btn-primary font-semibold cursor-pointer">
+            <button type="submit" className="btn-tactile h-11 rounded-full apple-btn-primary font-semibold cursor-pointer">
               Create PO
             </button>
           </form>
@@ -401,7 +404,7 @@ export default function ReplenishmentPanel() {
                 key={f.value}
                 type="button"
                 onClick={() => setStatusFilter(f.value)}
-                className={`btn-tactile h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ${
+                className={`btn-tactile h-11 shrink-0 whitespace-nowrap px-4 rounded-full text-xs font-semibold cursor-pointer ${
                   active
                     ? "bg-[var(--accent)] text-[var(--accent-ink)]"
                     : "bg-[var(--surface-3)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -437,7 +440,7 @@ export default function ReplenishmentPanel() {
                 <div key={po.poNumber} className="py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono font-bold text-[var(--ink-primary)]">{po.poNumber}</span>
+                      <span className="num-slashed font-mono font-bold text-[var(--ink-primary)]">{po.poNumber}</span>
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${STATUS_STYLE[po.status]}`}>
                         {po.status.replaceAll("_", " ")}
                       </span>
@@ -445,10 +448,10 @@ export default function ReplenishmentPanel() {
                         Trigger: {po.triggerReason.replaceAll("_", " ")}
                       </span>
                     </div>
-                    <div className="text-[var(--ink-primary)] font-medium truncate">
-                      {po.productName} <span className="text-[var(--ink-muted)] font-mono">({po.sku})</span>
+                    <div className="text-[var(--ink-primary)] font-medium break-words">
+                      {po.productName} <span className="num-slashed text-[var(--ink-muted)] font-mono">({po.sku})</span>
                     </div>
-                    <div className="text-[var(--ink-secondary)] tabular-nums">
+                    <div className="num-slashed text-[var(--ink-secondary)] break-words">
                       Store #{po.storeId} • {po.supplierName} • Received {po.receivedQty}/{po.orderedQuantity} • ETA {formatEta(po.expectedEta)}
                       {po.unitCost > 0 ? ` • ₹${Number(po.lineValue).toFixed(0)}` : ""}
                     </div>
@@ -461,7 +464,7 @@ export default function ReplenishmentPanel() {
                           type="button"
                           disabled={busy}
                           onClick={() => void runAction(po.poNumber, () => approvePo(po.poNumber), `Approved ${po.poNumber}`)}
-                          className="btn-tactile h-8 px-3 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          className="btn-tactile h-11 shrink-0 whitespace-nowrap px-4 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" /> Approve
                         </button>
@@ -471,7 +474,7 @@ export default function ReplenishmentPanel() {
                           type="button"
                           disabled={busy}
                           onClick={() => void runAction(po.poNumber, () => markPoInTransit(po.poNumber, 25), `${po.poNumber} marked in transit`)}
-                          className="btn-tactile h-8 px-3 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          className="btn-tactile h-11 shrink-0 whitespace-nowrap px-4 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
                           <Truck className="w-3.5 h-3.5" /> In transit
                         </button>
@@ -480,7 +483,7 @@ export default function ReplenishmentPanel() {
                         type="button"
                         disabled={busy}
                         onClick={() => openGrnModal(po)}
-                        className="btn-tactile h-8 px-3 rounded-full apple-btn-primary font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        className="btn-tactile h-11 shrink-0 whitespace-nowrap px-4 rounded-full apple-btn-primary font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                       >
                         <PackageCheck className="w-3.5 h-3.5" /> Receive GRN
                       </button>
@@ -488,7 +491,7 @@ export default function ReplenishmentPanel() {
                         type="button"
                         disabled={busy}
                         onClick={() => void runAction(po.poNumber, () => cancelPo(po.poNumber), `Cancelled ${po.poNumber}`)}
-                        className="btn-tactile h-8 px-2.5 rounded-full text-[var(--flyck-danger)] hover:bg-[var(--flyck-danger-soft)] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        className="btn-tactile h-11 shrink-0 whitespace-nowrap px-4 rounded-full text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                       >
                         <XCircle className="w-3.5 h-3.5" /> Cancel
                       </button>
@@ -501,20 +504,22 @@ export default function ReplenishmentPanel() {
         )}
       </section>
 
-      {grnTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+      <GenieDialog
+        open={grnTarget !== null}
+        onClose={() => setGrnTarget(null)}
+        label={grnTarget ? `Receive GRN for ${grnTarget.poNumber}` : "Receive GRN"}
+        className="w-[min(28rem,calc(100vw-2rem))]"
+      >
+        {grnTarget && (
           <form
             onSubmit={submitGrn}
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Receive GRN for ${grnTarget.poNumber}`}
-            className="apple-sheet-glass border rounded-[20px] p-5 w-full max-w-md space-y-4 text-xs"
+            className="apple-sheet-glass border rounded-[20px] p-5 w-full space-y-4 text-xs"
           >
             <div>
-              <h3 className="text-base font-bold text-[var(--ink-primary)]">
+              <h3 className="num-slashed text-base font-bold text-[var(--ink-primary)] break-words">
                 Receive GRN — {grnTarget.poNumber}
               </h3>
-              <p className="text-[var(--ink-secondary)] mt-0.5">
+              <p className="num-slashed text-[var(--ink-secondary)] mt-0.5 break-words">
                 {grnTarget.productName} ({grnTarget.receivedQty}/{grnTarget.orderedQuantity} already received)
               </p>
             </div>
@@ -526,7 +531,7 @@ export default function ReplenishmentPanel() {
                 min="1"
                 value={grnQty}
                 onChange={(e) => setGrnQty(e.target.value)}
-                className="input-field w-full h-10 px-3 rounded-[10px] tabular-nums"
+                className="input-field w-full h-11 px-3 rounded-[10px] num-slashed"
               />
             </label>
             <label className="block space-y-1">
@@ -536,7 +541,7 @@ export default function ReplenishmentPanel() {
                 type="date"
                 value={grnExpiry}
                 onChange={(e) => setGrnExpiry(e.target.value)}
-                className="input-field w-full h-10 px-3 rounded-[10px] tabular-nums"
+                className="input-field w-full h-11 px-3 rounded-[10px] num-slashed"
               />
             </label>
             <label className="block space-y-1">
@@ -547,28 +552,28 @@ export default function ReplenishmentPanel() {
                 min="0"
                 value={grnCost}
                 onChange={(e) => setGrnCost(e.target.value)}
-                className="input-field w-full h-10 px-3 rounded-[10px] tabular-nums"
+                className="input-field w-full h-11 px-3 rounded-[10px] num-slashed"
               />
             </label>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setGrnTarget(null)}
-                className="h-9 px-4 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] font-semibold cursor-pointer"
+                className="btn-tactile h-11 px-4 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] font-semibold cursor-pointer"
               >
                 Close
               </button>
               <button
                 type="submit"
                 disabled={busyPo === grnTarget.poNumber}
-                className="h-9 px-5 rounded-full apple-btn-primary font-semibold cursor-pointer disabled:opacity-50"
+                className="btn-tactile h-11 px-5 rounded-full apple-btn-primary font-semibold cursor-pointer disabled:opacity-50"
               >
                 Confirm GRN
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </GenieDialog>
     </div>
   );
 }

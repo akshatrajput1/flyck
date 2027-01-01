@@ -1,6 +1,8 @@
 node_modules/
 dist/
 dist-ssr/
+# Local-only design asset, not shipped in builds
+public/hero-produce.png
 .env
 .env.*
 !.env.example

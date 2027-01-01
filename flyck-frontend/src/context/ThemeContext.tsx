@@ -3,10 +3,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
+import { dur, prefersReducedMotion } from "../motion/tokens";
 
 export type FlyckTheme = "light" | "dark";
 
@@ -17,48 +19,84 @@ interface ThemeOrigin {
 
 interface ThemeContextValue {
   theme: FlyckTheme;
+  /** Switches theme with an ink-spread from the pointer (or the element centre for keyboard). */
   toggleTheme: (e?: ReactMouseEvent<HTMLElement> | ThemeOrigin) => void;
+  /** Explicit choice: saved, and from then on the system setting no longer applies. */
   setTheme: (theme: FlyckTheme) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-function applyThemeToDom(theme: FlyckTheme) {
-  if (theme === "dark") {
-    document.documentElement.setAttribute("data-theme", "dark");
-  } else {
-    document.documentElement.removeAttribute("data-theme");
+/** Same key as public/theme-init.js. The legacy `flyck_theme` key is ignored on purpose. */
+const STORAGE_KEY = "flyck_theme_choice";
+const THEME_COLOR: Record<FlyckTheme, string> = { light: "#f2f7f4", dark: "#0f1411" };
+
+function readSavedChoice(): FlyckTheme | null {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    return saved === "dark" || saved === "light" ? saved : null;
+  } catch {
+    return null;
   }
+}
+
+function systemTheme(): FlyckTheme {
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function applyThemeToDom(theme: FlyckTheme) {
+  const root = document.documentElement;
+  root.setAttribute("data-theme", theme);
+  root.style.colorScheme = theme;
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", THEME_COLOR[theme]);
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<FlyckTheme>(() => {
-    try {
-      const saved = localStorage.getItem("flyck_theme");
-      return saved === "dark" ? "dark" : "light";
-    } catch {
-      return "light";
-    }
+    const fromDom = document.documentElement.getAttribute("data-theme");
+    if (fromDom === "dark" || fromDom === "light") return fromDom;
+    return readSavedChoice() ?? systemTheme();
   });
+  const hasExplicitChoice = useRef(readSavedChoice() !== null);
 
   useEffect(() => {
     applyThemeToDom(theme);
-    try {
-      localStorage.setItem("flyck_theme", theme);
-    } catch {
-      // ignore storage errors
-    }
   }, [theme]);
 
-  const setTheme = useCallback((next: FlyckTheme) => setThemeState(next), []);
+  // Follow the system setting until the user makes an explicit choice.
+  useEffect(() => {
+    const query = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!query) return;
+    const onChange = () => {
+      if (!hasExplicitChoice.current) setThemeState(query.matches ? "dark" : "light");
+    };
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+
+  const saveChoice = useCallback((next: FlyckTheme) => {
+    hasExplicitChoice.current = true;
+    try {
+      localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      // storage blocked: the choice still applies for this session
+    }
+  }, []);
+
+  const setTheme = useCallback(
+    (next: FlyckTheme) => {
+      saveChoice(next);
+      setThemeState(next);
+    },
+    [saveChoice],
+  );
 
   const toggleTheme = useCallback(
     (originOrEvent?: ReactMouseEvent<HTMLElement> | ThemeOrigin) => {
       const next: FlyckTheme = theme === "light" ? "dark" : "light";
-
-      const prefersReduced =
-        typeof window !== "undefined" &&
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      saveChoice(next);
 
       let x = window.innerWidth / 2;
       let y = 28;
@@ -82,13 +120,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       );
 
       const docWithVt = document as Document & {
-        startViewTransition?: (cb: () => void) => {
-          ready: Promise<void>;
-        };
+        startViewTransition?: (cb: () => void) => { ready: Promise<void> };
       };
 
-      if (prefersReduced || typeof docWithVt.startViewTransition !== "function") {
-        // Gentle opacity fallback for browsers without View Transitions
+      if (prefersReducedMotion() || typeof docWithVt.startViewTransition !== "function") {
         applyThemeToDom(next);
         setThemeState(next);
         return;
@@ -109,17 +144,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
               ],
             },
             {
-              duration: 460,
+              duration: dur.theme * 1000,
               easing: "cubic-bezier(0.22, 1, 0.36, 1)",
               pseudoElement: "::view-transition-new(root)",
             },
           );
         })
         .catch(() => {
-          // ignore interrupted view transition
+          // interrupted view transition: the theme has already been applied
         });
     },
-    [theme],
+    [theme, saveChoice],
   );
 
   return (

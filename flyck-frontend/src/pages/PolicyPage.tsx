@@ -177,73 +177,77 @@ export default function PolicyPage({ slug }: { slug: PolicySlug }) {
 
   return (
     <div className="min-h-[calc(100dvh-56px)] flex flex-col">
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-6 sm:py-10">
+        <div className="mx-auto w-full max-w-prose space-y-8">
           <a
             href="#/"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            className="btn-tactile inline-flex min-h-[44px] items-center gap-1.5 -ml-2 px-2 text-sm font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to Flyck
+            <ArrowLeft className="w-4 h-4" /> Back to Flyck
           </a>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--ink-primary)] border border-[var(--accent-border-safe)] text-[11px] font-semibold">
-            <ShieldCheck className="w-3.5 h-3.5" /> Academic / C-DAC demo
-          </span>
+
+          <nav
+            aria-label="Policy pages"
+            className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]"
+          >
+            {POLICY_LINKS.map((link) => {
+              const Icon = link.icon;
+              const active = link.slug === slug;
+              return (
+                <a
+                  key={link.slug}
+                  href={`#/${link.slug}`}
+                  aria-current={active ? "page" : undefined}
+                  className={`btn-tactile inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-[13px] font-semibold ${
+                    active
+                      ? "bg-[var(--brand-soft)] text-[var(--brand-ink)]"
+                      : "text-[var(--ink-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--ink-primary)]"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {link.label}
+                </a>
+              );
+            })}
+          </nav>
+
+          <article className="space-y-8">
+            <header className="space-y-3">
+              <h1 className="font-display text-3xl sm:text-4xl font-bold text-balance text-[var(--ink-primary)]">
+                {doc.title}
+              </h1>
+              <p className="text-sm text-[var(--ink-secondary)]">{doc.updated}</p>
+              <p className="text-base leading-relaxed text-[var(--ink-secondary)]">{doc.intro}</p>
+            </header>
+
+            <div className="space-y-8">
+              {doc.sections.map((section) => (
+                <section key={section.heading} className="space-y-2">
+                  <h2 className="font-display text-xl font-bold text-[var(--ink-primary)]">
+                    {section.heading}
+                  </h2>
+                  {section.paragraphs.map((paragraph, idx) => (
+                    <p key={idx} className="text-[15px] leading-relaxed text-[var(--ink-secondary)]">
+                      {paragraph}
+                    </p>
+                  ))}
+                  {section.bullets && section.bullets.length > 0 && (
+                    <ul className="list-disc space-y-1 pl-5 text-[15px] leading-relaxed text-[var(--ink-secondary)]">
+                      {section.bullets.map((bullet, idx) => (
+                        <li key={idx}>{bullet}</li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              ))}
+            </div>
+
+            <p className="rounded-[16px] bg-[var(--surface-3)] p-4 text-sm leading-relaxed text-[var(--ink-secondary)]">
+              Flyck is an academic / C-DAC demonstration deployment. No real company, address, or statutory registration is claimed;
+              invoices use DEMO GSTIN and are not valid tax filing documents. Payments run in test/demo mode unless the operator configures live keys.
+            </p>
+          </article>
         </div>
-
-        <div className="flex flex-wrap gap-2" role="navigation" aria-label="Policy pages">
-          {POLICY_LINKS.map((link) => {
-            const Icon = link.icon;
-            const active = link.slug === slug;
-            return (
-              <a
-                key={link.slug}
-                href={`#/${link.slug}`}
-                aria-current={active ? "page" : undefined}
-                className={`btn-tactile inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-xs font-semibold ${
-                  active
-                    ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                    : "bg-[var(--surface-2)] border apple-hairline text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {link.label}
-              </a>
-            );
-          })}
-        </div>
-
-        <article className="apple-card rounded-[24px] p-6 sm:p-8 space-y-6">
-          <header className="space-y-2">
-            <h1 className="font-display text-3xl font-bold text-[var(--ink-primary)]">{doc.title}</h1>
-            <p className="text-xs font-medium text-[var(--ink-muted)]">{doc.updated}</p>
-            <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">{doc.intro}</p>
-          </header>
-
-          <div className="space-y-5">
-            {doc.sections.map((section) => (
-              <section key={section.heading} className="space-y-2 pt-4 border-t apple-hairline">
-                <h2 className="text-sm font-bold text-[var(--ink-primary)]">{section.heading}</h2>
-                {section.paragraphs.map((paragraph, idx) => (
-                  <p key={idx} className="text-sm text-[var(--ink-secondary)] leading-relaxed">
-                    {paragraph}
-                  </p>
-                ))}
-                {section.bullets && section.bullets.length > 0 && (
-                  <ul className="list-disc pl-5 space-y-1 text-sm text-[var(--ink-secondary)] leading-relaxed">
-                    {section.bullets.map((bullet, idx) => (
-                      <li key={idx}>{bullet}</li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            ))}
-          </div>
-
-          <div className="p-3.5 rounded-[14px] bg-[var(--surface-2)] border apple-hairline text-[11px] text-[var(--ink-secondary)] leading-relaxed">
-            Flyck is an academic / C-DAC demonstration deployment. No real company, address, or statutory registration is claimed;
-            invoices use DEMO GSTIN and are not valid tax filing documents. Payments run in test/demo mode unless the operator configures live keys.
-          </div>
-        </article>
       </main>
       <Footer />
     </div>

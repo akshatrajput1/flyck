@@ -27,7 +27,6 @@ export function ActiveOrderMapCard({
   fallbackEtaMinutes,
 }: ActiveOrderMapCardProps) {
   const [route, setRoute] = useState<OsrmRoute | null>(null);
-  const [routeLoading, setRouteLoading] = useState(true);
 
   // OSRM route sirf tab fetch hoga jab store ya delivery coordinates change hon
   const storeLat = storeLocation.lat;
@@ -45,9 +44,6 @@ export function ActiveOrderMapCard({
       .then((res) => setRoute(res))
       .catch(() => {
         // AbortError ignore; network error pe fetchOsrmRoute straight-line fallback dega
-      })
-      .finally(() => {
-        if (!ac.signal.aborted) setRouteLoading(false);
       });
     return () => ac.abort();
   }, [storeLat, storeLng, customerLat, customerLng]);
@@ -85,47 +81,36 @@ export function ActiveOrderMapCard({
         : "--";
 
   const statusLabel = activePing
-    ? `Rider #${activePing.riderId} live`
+    ? "Your rider is on the way"
     : isOutForDelivery
-      ? "Rider assigned • Waiting for GPS"
+      ? "Rider assigned, waiting for location"
       : orderStatus === "PACKED"
         ? `Packed at ${storeName}`
-        : `Preparing at ${storeName}`;
+        : `Being packed at ${storeName}`;
 
   return (
-    <div className="space-y-2.5 pt-1">
-      {/* Live telemetry bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-[var(--surface-3)] border border-[var(--border-subtle)] px-4 py-2 text-xs tabular-nums">
-        <div className="flex items-center gap-2 text-[var(--ink-primary)] min-w-0">
+    <div className="space-y-3 pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-[14px] bg-[var(--surface-3)] px-4 py-3 text-sm">
+        <div className="flex min-w-0 items-center gap-2 text-[var(--ink-primary)]">
           {activePing ? (
-            <Bike className="w-4 h-4 text-[var(--flyck-accent-text)] shrink-0" />
+            <Bike className="h-4 w-4 shrink-0 text-[var(--flyck-accent-text)]" />
           ) : (
-            <Navigation className="w-4 h-4 text-[var(--ink-primary)] shrink-0" />
+            <Navigation className="h-4 w-4 shrink-0 text-[var(--ink-primary)]" />
           )}
-          <span className="truncate font-semibold">
-            {activePing
-              ? `Rider #${activePing.riderId} live at (${activePing.latitude.toFixed(4)}, ${activePing.longitude.toFixed(4)})`
-              : statusLabel}
-          </span>
+          <span className="truncate font-semibold">{statusLabel}</span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-[var(--ink-secondary)] font-medium">
-            {distanceLabel} • ETA{" "}
-            <span className="text-[var(--ink-primary)] font-bold">{etaLabel}</span>
+        <div className="flex shrink-0 items-center gap-3">
+          <span className="num-slashed font-medium text-[var(--ink-secondary)]">
+            {distanceLabel} away • arrives in{" "}
+            <span className="font-bold text-[var(--ink-primary)]">{etaLabel}</span>
           </span>
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-              activePing
-                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                : routeLoading
-                  ? "bg-[var(--surface-2)] text-[var(--ink-secondary)] border border-[var(--border-subtle)]"
-                  : "bg-[var(--status-success-soft)] text-[var(--status-success)]"
-            }`}
-          >
-            <Radio className="w-3 h-3" />
-            {activePing ? "Live GPS" : routeLoading ? "Routing" : "OSRM Ready"}
-          </span>
+          {activePing && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-ink)]">
+              <Radio className="h-3 w-3" />
+              Live
+            </span>
+          )}
         </div>
       </div>
 

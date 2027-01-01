@@ -9,10 +9,13 @@ import ProductMedia from "../components/catalog/ProductMedia";
 import { ActiveOrderMapCard } from "../components/map/ActiveOrderMapCard";
 import ConnectedStepper from "../components/ui/ConnectedStepper";
 import HoldToConfirmButton from "../components/ui/HoldToConfirmButton";
-import AnimatedNumber from "../components/ui/AnimatedNumber";
 import MorphIcon from "../components/ui/MorphIcon";
 import ElasticScrollContainer from "../components/ui/ElasticScrollContainer";
 import { useFlipList } from "../components/ui/useFlipList";
+import { AnimatePresence, motion } from "motion/react";
+import { Collapse, CountUp, Pressable, ShelfCarousel, dur, ease, spring } from "../motion";
+import { formatINR } from "../lib/format";
+import { iconFor, tintClassFor } from "../components/catalog/categoryVisuals";
 
 const SupportModal = lazy(() => import("../components/SupportModal"));
 const DeliveryPinPickerModal = lazy(
@@ -49,6 +52,7 @@ import {
   Briefcase,
   Tag,
   Download,
+  ChevronDown,
 } from "lucide-react";
 import {
   apiFetch,
@@ -95,13 +99,27 @@ const PROGRESS_STEPS: {
   label: string;
   statuses: OrderStatus[];
 }[] = [
-  { key: "PLACED", label: "Confirmed", statuses: ["PAYMENT_PENDING", "PLACED"] },
+  { key: "PLACED", label: "Placed", statuses: ["PAYMENT_PENDING", "PLACED"] },
   { key: "PICKING", label: "Packing", statuses: ["PICKING", "PACKED"] },
   { key: "DELIVERY", label: "On the way", statuses: ["OUT_FOR_DELIVERY"] },
   { key: "DONE", label: "Delivered", statuses: ["DELIVERED"] },
 ];
 
+const ORDER_STATUS_COPY: Partial<Record<OrderStatus, string>> = {
+  PAYMENT_PENDING: "Waiting for payment",
+  PLACED: "Order placed",
+  PICKING: "Being packed",
+  PACKED: "Packed, waiting for a rider",
+  OUT_FOR_DELIVERY: "On the way",
+  DELIVERED: "Delivered",
+  CANCELLED: "Cancelled",
+};
+
 const TIP_OPTIONS = [0, 10, 20, 30, 50];
+
+function isDesktopViewport(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches;
+}
 const INSTRUCTION_PRESETS = [
   "Leave at door",
   "Don't ring bell",
@@ -164,6 +182,7 @@ export default function CustomerPage({
   const [orders, setOrders] = useState<Order[]>([]);
   const [liveRiderPing, setLiveRiderPing] = useState<RiderLocationEvent | null>(null);
   const [copiedOtp, setCopiedOtp] = useState(false);
+  const [expandedOrderRef, setExpandedOrderRef] = useState<string | null>(null);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
@@ -176,10 +195,10 @@ export default function CustomerPage({
   const [detailOriginRect, setDetailOriginRect] = useState<DOMRect | null>(null);
   const [inventoryTick, setInventoryTick] = useState(0);
 
-  const openProductDetail = useCallback((slugOrSku: string, rect?: DOMRect | null) => {
+  const openProductDetail = (slugOrSku: string, rect?: DOMRect | null) => {
     setDetailOriginRect(rect ?? null);
     setDetailSlug(slugOrSku);
-  }, []);
+  };
 
   const [error, setError] = useState("");
   const [isInitialLoading, setIsInitialLoading] = useState(true);
@@ -830,7 +849,7 @@ export default function CustomerPage({
   }, [activeOrder, coords]);
 
   return (
-    <div className="min-h-[100dvh] pb-28 md:pb-12">
+    <div className="min-h-[100dvh] pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-12">
       <Navbar
         onOpenCockpit={onOpenCockpit}
         onOpenSearch={() => setSearchOpen(true)}
@@ -839,6 +858,10 @@ export default function CustomerPage({
         onOpenGoalPlan={() => setAiModalTab("GOAL")}
         onOpenSharedCart={() => setSharedCartOpen(true)}
         onOpenCart={() => setCartOpen(true)}
+        onOpenSupport={() => {
+          setSupportOrder(null);
+          setSupportOpen(true);
+        }}
         onGoHome={() => setView({ kind: "HOME" })}
         deliveryEtaMinutes={storeInfo?.estimatedDeliveryMinutes}
         storeArea={storeInfo?.store.area}
@@ -867,9 +890,9 @@ export default function CustomerPage({
       {view.kind === "HOME" && (
         <main className="max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-8 sm:space-y-10">
           {/* Calm Apple Editorial Hero */}
-          <section className="apple-card rounded-[24px] p-6 sm:p-10 bg-[var(--flyck-studio)] flex flex-col md:flex-row md:items-end justify-between gap-6">
+          <section className="apple-card rounded-[24px] p-5 sm:p-10 bg-[var(--flyck-studio)] flex flex-col md:flex-row md:items-end justify-between gap-5 sm:gap-6">
             <div className="max-w-xl space-y-3">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--flyck-accent-text)] tabular-nums">
+              <div className="num-slashed inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--flyck-accent-text)]">
                 <MapPin className="w-3.5 h-3.5" />
                 {isInitialLoading
                   ? "Checking nearest dark store..."
@@ -877,11 +900,11 @@ export default function CustomerPage({
                     ? `${storeInfo.estimatedDeliveryMinutes} min delivery • ${storeInfo.store.name}`
                     : "Outside delivery zone"}
               </div>
-              <h1 className="font-display text-3xl sm:text-5xl font-bold text-[var(--flyck-text)]">
+              <h1 className="font-display text-[28px] leading-tight sm:text-5xl font-bold text-balance text-[var(--flyck-text)]">
                 Fresh essentials. At your door in minutes.
               </h1>
               <p className="text-sm sm:text-base text-[var(--flyck-text-secondary)]">
-                Upfront tax-inclusive prices, batch freshness tags, and live road-snapped tracking.
+                Upfront prices, fresh-pack dates, and live order tracking.
               </p>
             </div>
 
@@ -891,7 +914,7 @@ export default function CustomerPage({
                 onClick={() =>
                   setView({ kind: "BROWSE", categorySlug: "ALL" })
                 }
-                className="btn-tactile min-h-[44px] px-5 rounded-full apple-btn-primary text-sm font-semibold cursor-pointer"
+                className="btn-tactile min-h-[44px] px-5 rounded-full apple-btn-primary text-sm font-semibold cursor-pointer whitespace-nowrap"
               >
                 Shop essentials
               </button>
@@ -916,7 +939,7 @@ export default function CustomerPage({
                 <div className="text-xs font-semibold text-[var(--flyck-accent-text)]">
                   Active order • {activeOrder.status.replaceAll("_", " ")}
                 </div>
-                <div className="text-sm font-semibold text-[var(--flyck-text)] tabular-nums truncate">
+                <div className="text-sm font-semibold text-[var(--flyck-text)] num-slashed truncate">
                   {activeOrder.orderReference} • ₹{activeOrder.totalAmount}
                 </div>
               </div>
@@ -949,42 +972,43 @@ export default function CustomerPage({
                   <h2 className="font-display text-xl sm:text-2xl font-bold text-[var(--flyck-text)]">
                     Shop by department
                   </h2>
-                  <p className="text-xs text-[var(--flyck-text-secondary)] tabular-nums">
+                  <p className="num-slashed mt-1.5 text-xs text-[var(--flyck-text-secondary)]">
                     {departments.length} departments across {departments.reduce((s, d) => s + d.skuCount, 0).toLocaleString()} SKUs
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setView({ kind: "BROWSE", categorySlug: "ALL" })}
-                  className="text-xs font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
+                  className="-my-2 px-2 py-2 text-xs font-semibold text-[var(--flyck-accent-text)] cursor-pointer whitespace-nowrap"
                 >
-                  Browse all →
+                  Browse all
                 </button>
               </div>
 
-              <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-10 gap-2.5 sm:gap-3">
-                {departments.slice(0, 20).map((dept) => (
-                  <button
-                    key={dept.slug}
-                    type="button"
-                    onClick={() =>
-                      setView({ kind: "BROWSE", categorySlug: dept.slug })
-                    }
-                    className="btn-tactile flex flex-col items-center gap-1.5 text-center cursor-pointer group"
-                  >
-                    <div className="apple-studio-well w-full aspect-square p-2 overflow-hidden flex items-center justify-center group-hover:bg-[var(--flyck-studio-hover)] transition-colors">
-                      <img
-                        src={dept.imageUrl}
-                        alt={dept.name}
-                        loading="lazy"
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
-                    <span className="text-[11px] font-medium leading-tight text-[var(--flyck-text)] line-clamp-2">
-                      {dept.name.split("&")[0].trim()}
-                    </span>
-                  </button>
-                ))}
+              <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-10 items-start gap-x-2 gap-y-4 sm:gap-x-3">
+                {departments.slice(0, 20).map((dept) => {
+                  const DeptIcon = iconFor(dept.slug, dept.name);
+                  return (
+                    <button
+                      key={dept.slug}
+                      type="button"
+                      onClick={() =>
+                        setView({ kind: "BROWSE", categorySlug: dept.slug })
+                      }
+                      className="btn-tactile flex min-w-0 flex-col items-center gap-2 text-center cursor-pointer group"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`mx-auto flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-full text-[var(--tint-ink)] transition group-hover:brightness-[0.97] ${tintClassFor(dept.slug)}`}
+                      >
+                        <DeptIcon className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={1.75} />
+                      </span>
+                      <span className="flex min-h-[2rem] items-center justify-center text-xs font-medium leading-tight text-[var(--flyck-text)] text-balance line-clamp-2">
+                        {dept.name.split("&")[0].trim()}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -998,10 +1022,10 @@ export default function CustomerPage({
             >
               <Utensils className="w-5 h-5 text-[var(--flyck-accent-text)]" />
               <h3 className="font-display text-xl font-bold text-[var(--flyck-text)]">
-                Dish-to-Cart AI
+                Dish-to-Cart
               </h3>
               <p className="text-sm text-[var(--flyck-text-secondary)]">
-                Paste a recipe URL or type any dish. Pantry staples stay unchecked until you need them.
+                Paste a recipe link or name a dish. Pantry staples stay unchecked until you need them.
               </p>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--flyck-accent-text)] pt-1">
                 Open planner <ChevronRight className="w-3.5 h-3.5" />
@@ -1015,10 +1039,10 @@ export default function CustomerPage({
             >
               <Target className="w-5 h-5 text-[var(--flyck-accent-text)]" />
               <h3 className="font-display text-xl font-bold text-[var(--flyck-text)]">
-                Goal-to-Cart Optimizer
+                Goal-to-Cart
               </h3>
               <p className="text-sm text-[var(--flyck-text-secondary)]">
-                Set daily protein targets and budget. Our knapsack solver picks optimal pack sizes.
+                Set a daily protein target and budget. We pick packs that fit both.
               </p>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--flyck-accent-text)] pt-1">
                 Build a plan <ChevronRight className="w-3.5 h-3.5" />
@@ -1054,24 +1078,20 @@ export default function CustomerPage({
                     </button>
                   </div>
 
-                  <ElasticScrollContainer
-                    axis="x"
-                    className="flex gap-3 overflow-x-auto apple-snap-x pb-2 -mx-4 px-4 sm:mx-0 sm:px-0"
-                  >
+                  <ShelfCarousel label={shelf.title}>
                     {shelf.items.map((item) => (
-                      <div key={item.sku} className="apple-snap-item">
-                        <ProductCard
-                          product={item}
-                          compact
-                          getCartQty={getCartQty}
-                          onUpdateCart={(sku, qty, name, batchId) =>
-                            void updateCart(sku, qty, name, batchId)
-                          }
-                          onOpenDetail={openProductDetail}
-                        />
-                      </div>
+                      <ProductCard
+                        key={item.sku}
+                        product={item}
+                        compact
+                        getCartQty={getCartQty}
+                        onUpdateCart={(sku, qty, name, batchId) =>
+                          void updateCart(sku, qty, name, batchId)
+                        }
+                        onOpenDetail={openProductDetail}
+                      />
                     ))}
-                  </ElasticScrollContainer>
+                  </ShelfCarousel>
                 </section>
               ),
           )}
@@ -1204,31 +1224,31 @@ export default function CustomerPage({
             navDirection === "forward" ? "animate-slide-forward" : "animate-slide-backward"
           }`}
         >
-          <div className="flex items-center justify-between">
-            <h1 className="font-display text-2xl font-bold text-[var(--flyck-text)]">
-              Orders & Live Tracking
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="font-display text-2xl font-bold text-[var(--flyck-text)] text-balance">
+              Your orders
             </h1>
-            <button
-              type="button"
+            <Pressable
               onClick={() => setView({ kind: "HOME" })}
-              className="text-xs font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
+              className="min-h-[44px] shrink-0 whitespace-nowrap rounded-full px-3 text-sm font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
             >
               Back to shopping
-            </button>
+            </Pressable>
           </div>
 
           {activeOrder && (
-            <section className="apple-card rounded-[20px] p-5 space-y-4">
+            <section className="rounded-[20px] bg-[var(--surface-2)] p-4 sm:p-5 space-y-4 shadow-[inset_0_1px_0_var(--border-subtle)]">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <div className="text-xs font-semibold text-[var(--flyck-accent-text)]">
-                    Live Order • {activeOrder.status.replaceAll("_", " ")}
+                  <div className="text-sm font-semibold text-[var(--flyck-accent-text)]">
+                    {ORDER_STATUS_COPY[activeOrder.status] ?? activeOrder.status.replaceAll("_", " ").toLowerCase()}
                   </div>
-                  <h2 className="font-display text-xl font-bold text-[var(--flyck-text)] tabular-nums">
+                  <h2 className="num-slashed font-display text-xl font-bold text-[var(--flyck-text)]">
                     {activeOrder.orderReference}
                   </h2>
-                  <p className="text-xs text-[var(--flyck-text-secondary)] mt-1 tabular-nums">
-                    {activeOrder.items.length} item(s) • ₹{activeOrder.totalAmount}
+                  <p className="num-slashed text-sm text-[var(--flyck-text-secondary)] mt-1">
+                    {activeOrder.items.length} {activeOrder.items.length === 1 ? "item" : "items"} •{" "}
+                    <CountUp value={Number(activeOrder.totalAmount)} kind="inr" />
                   </p>
                 </div>
 
@@ -1244,28 +1264,28 @@ export default function CustomerPage({
                       onConfirm={() =>
                         void handleCancelOrder(activeOrder.orderReference)
                       }
-                      className="h-9 px-3"
+                      className="min-h-[44px] px-4"
                     />
                   )}
-                  <button
-                    type="button"
+                  <Pressable
                     onClick={() => {
                       void navigator.clipboard?.writeText(activeOrder.deliveryOtp);
                       setCopiedOtp(true);
                       showToast("OTP copied", "info");
                       window.setTimeout(() => setCopiedOtp(false), 1600);
                     }}
-                    className="btn-tactile h-9 px-4 rounded-full bg-[var(--surface-3)] border border-[var(--border-subtle)] inline-flex items-center gap-2 text-xs font-mono font-bold text-[var(--ink-primary)] cursor-pointer tabular-nums"
+                    aria-label={`Delivery code ${activeOrder.deliveryOtp}, tap to copy`}
+                    className="num-slashed min-h-[44px] px-4 rounded-full bg-[var(--surface-3)] inline-flex items-center gap-2 text-sm font-bold text-[var(--ink-primary)] cursor-pointer"
                   >
                     <KeyRound className="w-3.5 h-3.5 text-[var(--ink-primary)]" />
-                    OTP {activeOrder.deliveryOtp}
+                    Delivery code {activeOrder.deliveryOtp}
                     <MorphIcon
                       active={copiedOtp}
-                      size={12}
-                      iconA={<Copy className="w-3 h-3 text-[var(--ink-muted)]" />}
-                      iconB={<Check className="w-3 h-3 text-[var(--status-success)]" />}
+                      size={14}
+                      iconA={<Copy className="w-3.5 h-3.5 text-[var(--ink-muted)]" />}
+                      iconB={<Check className="w-3.5 h-3.5 text-[var(--status-success)]" />}
                     />
-                  </button>
+                  </Pressable>
                 </div>
               </div>
 
@@ -1279,7 +1299,7 @@ export default function CustomerPage({
                 demoPaymentsEnabled === true && (
                 <div className="p-3.5 rounded-[14px] bg-[var(--flyck-warn-soft)] flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-[var(--flyck-warn)]">
-                    Demo payment webhook (5-minute stock hold active)
+                    Demo payment: your items are held for 5 minutes
                   </span>
                   <div className="flex gap-2">
                     <button
@@ -1291,9 +1311,9 @@ export default function CustomerPage({
                           "SUCCESS",
                         )
                       }
-                      className="h-8 px-3.5 rounded-full apple-btn-primary text-xs font-semibold cursor-pointer"
+                      className="min-h-[44px] px-4 rounded-full apple-btn-primary text-sm font-semibold cursor-pointer"
                     >
-                      Pay Success
+                      Pay now
                     </button>
                     <button
                       type="button"
@@ -1304,9 +1324,9 @@ export default function CustomerPage({
                           "FAILED",
                         )
                       }
-                      className="h-8 px-3 rounded-full bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)] text-xs font-semibold cursor-pointer"
+                      className="min-h-[44px] px-4 rounded-full bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)] text-sm font-semibold cursor-pointer"
                     >
-                      Simulate Fail
+                      Fail payment
                     </button>
                   </div>
                 </div>
@@ -1328,147 +1348,176 @@ export default function CustomerPage({
           )}
 
           {orders.length === 0 ? (
-            <div className="apple-card rounded-[18px] p-10 text-center text-sm text-[var(--flyck-text-secondary)]">
-              No orders yet. Add essentials to your basket to place your first order.
+            <div className="rounded-[18px] bg-[var(--surface-2)] p-10 text-center text-sm text-[var(--flyck-text-secondary)]">
+              No orders yet. Add a few essentials to your bag to place your first order.
             </div>
           ) : (
             <div className="space-y-3">
-              {orders.map((o) => (
-                <div
-                  key={o.orderReference}
-                  className="apple-card rounded-[16px] p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
-                >
-                  <div className="space-y-1 tabular-nums">
-                    <div className="font-semibold text-sm text-[var(--flyck-text)]">
-                      {o.orderReference}{" "}
-                      <span className="text-xs font-medium text-[var(--flyck-text-secondary)]">
-                        • {o.status}
-                      </span>
+              <h2 className="text-sm font-semibold text-[var(--flyck-text-secondary)]">Order history</h2>
+              {orders.map((o) => {
+                const expanded = expandedOrderRef === o.orderReference;
+                return (
+                  <div
+                    key={o.orderReference}
+                    className="rounded-[16px] bg-[var(--surface-2)] p-4 space-y-3 text-sm"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="num-slashed font-semibold text-[var(--flyck-text)]">
+                          {o.orderReference}
+                        </div>
+                        <div className="text-xs text-[var(--flyck-text-secondary)]">
+                          {ORDER_STATUS_COPY[o.status] ?? o.status.replaceAll("_", " ").toLowerCase()}
+                        </div>
+                      </div>
+                      <div className="num-slashed shrink-0 text-base font-bold text-[var(--flyck-text)]">
+                        {formatINR(Number(o.totalAmount))}
+                      </div>
                     </div>
-                    <div className="text-[var(--flyck-text-secondary)]">
-                      ₹{o.totalAmount} • {o.paymentMethod} ({o.paymentStatus})
-                      {Number(o.refundedAmount ?? 0) > 0 && (
-                        <span className="ml-2 text-[var(--flyck-accent-text)] font-semibold">
-                          Refunded ₹{Number(o.refundedAmount).toFixed(2)}
-                        </span>
-                      )}
+
+                    <div className="space-y-1.5 text-xs text-[var(--flyck-text-secondary)]">
+                      <div className="num-slashed">
+                        {o.paymentMethod === "COD" ? "Pay on delivery" : "Paid online"} • {o.paymentStatus.toLowerCase().replaceAll("_", " ")}
+                        {Number(o.refundedAmount ?? 0) > 0 && (
+                          <span className="ml-2 text-[var(--flyck-accent-text)] font-semibold">
+                            Refunded {formatINR(Number(o.refundedAmount))}
+                          </span>
+                        )}
+                      </div>
+                      <PaymentStatusBadge
+                        summary={paymentSummaries[o.orderReference]}
+                        fallbackTxnId={o.paymentTransactionId}
+                      />
                     </div>
-                    <PaymentStatusBadge
-                      summary={paymentSummaries[o.orderReference]}
-                      fallbackTxnId={o.paymentTransactionId}
-                    />
+
                     {(o.status === "PAYMENT_PENDING" || pendingRetryOrderRef === o.orderReference) &&
                       o.paymentMethod === "ONLINE" && (
-                        <div className="flex items-center gap-2 pt-1">
-                          <button
-                            type="button"
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Pressable
                             onClick={() => void launchRazorpayFlow(o.orderReference)}
-                            className="btn-tactile h-7 px-3 rounded-full apple-btn-primary text-[11px] font-semibold cursor-pointer"
+                            className="min-h-[44px] px-5 rounded-full apple-btn-primary text-sm font-semibold cursor-pointer"
                           >
                             Retry payment
-                          </button>
-                          <button
-                            type="button"
+                          </Pressable>
+                          <Pressable
                             disabled={busy}
                             onClick={() => void handleSwitchToCod(o.orderReference)}
-                            className="btn-tactile h-7 px-3 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            className="min-h-[44px] px-5 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] text-sm font-semibold cursor-pointer disabled:opacity-50"
                           >
-                            Switch to COD
-                          </button>
+                            Pay on delivery instead
+                          </Pressable>
                         </div>
                       )}
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => void handleReorder(o)}
-                      className="inline-flex items-center gap-1 font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
+                    <Pressable
+                      onClick={() => setExpandedOrderRef(expanded ? null : o.orderReference)}
+                      aria-expanded={expanded}
+                      className="flex min-h-[44px] w-full items-center justify-between rounded-[12px] bg-[var(--surface-3)] px-3 text-sm font-medium cursor-pointer"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" /> Reorder
-                    </button>
-                    {o.status === "DELIVERED" && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void handleDownloadInvoice(o.orderReference)}
-                          className="inline-flex items-center gap-1 font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" /> Download Invoice
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSupportOrder(o);
-                            setSupportOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1 font-semibold text-[var(--flyck-text)] underline cursor-pointer"
-                        >
-                          <LifeBuoy className="w-3.5 h-3.5" /> Refund / Help
-                        </button>
-                        <div className="flex items-center gap-0.5">
-                          {[1, 2, 3, 4, 5].map((star) => (
-                            <button
-                              key={star}
-                              type="button"
-                              onClick={() =>
-                                void handleRateOrder(o.orderReference, star)
-                              }
-                              aria-label={`Rate ${star} stars`}
-                              className="cursor-pointer"
-                            >
-                              <Star
-                                className={`w-3.5 h-3.5 ${
-                                  (o.rating ?? 0) >= star
-                                    ? "fill-amber-400 text-amber-400"
-                                    : "text-[var(--flyck-text-muted)]"
-                                }`}
-                              />
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    )}
+                      <span className="num-slashed">
+                        {o.items.length} {o.items.length === 1 ? "item" : "items"}
+                      </span>
+                      <ChevronDown
+                        className={`h-4 w-4 text-[var(--ink-muted)] transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
+                      />
+                    </Pressable>
+                    <Collapse open={expanded}>
+                      <ul className="space-y-2 pt-1">
+                        {o.items.map((item) => (
+                          <li key={item.sku} className="flex items-baseline justify-between gap-3 text-sm">
+                            <span className="min-w-0 truncate">
+                              <span className="num-slashed">{item.quantity}</span> × {item.productName}
+                            </span>
+                            <span className="num-slashed shrink-0 text-[var(--flyck-text-secondary)]">
+                              {formatINR(Number(item.lineTotal))}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </Collapse>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Pressable
+                        onClick={() => void handleReorder(o)}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--surface-3)] px-4 text-sm font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
+                      >
+                        <RotateCcw className="w-4 h-4" /> Reorder
+                      </Pressable>
+                      {o.status === "DELIVERED" && (
+                        <>
+                          <Pressable
+                            onClick={() => void handleDownloadInvoice(o.orderReference)}
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--surface-3)] px-4 text-sm font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
+                          >
+                            <Download className="w-4 h-4" /> Invoice
+                          </Pressable>
+                          <Pressable
+                            onClick={() => {
+                              setSupportOrder(o);
+                              setSupportOpen(true);
+                            }}
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--surface-3)] px-4 text-sm font-semibold text-[var(--flyck-text)] cursor-pointer"
+                          >
+                            <LifeBuoy className="w-4 h-4" /> Refund or help
+                          </Pressable>
+                          <div className="flex items-center" role="group" aria-label="Rate this order">
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <button
+                                key={star}
+                                type="button"
+                                onClick={() => void handleRateOrder(o.orderReference, star)}
+                                aria-label={`Rate ${star} ${star === 1 ? "star" : "stars"}`}
+                                className="flex h-11 w-9 items-center justify-center cursor-pointer"
+                              >
+                                <Star
+                                  className={`w-5 h-5 ${
+                                    (o.rating ?? 0) >= star
+                                      ? "fill-amber-400 text-amber-400"
+                                      : "text-[var(--flyck-text-muted)]"
+                                  }`}
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </main>
       )}
 
-      {/* Floating Glass Cart Pill (Mobile thumb zone, above bottom tab bar) */}
-      {totalUnits > 0 && !cartOpen && (
-        <div className="md:hidden fixed bottom-[72px] inset-x-4 z-30">
-          <button
-            type="button"
-            onClick={() => setCartOpen(true)}
-            className="w-full h-12 px-4 rounded-full apple-btn-primary flex items-center justify-between text-sm font-bold tabular-nums cursor-pointer"
-            style={{ boxShadow: "var(--shadow-popover)" }}
+      {/* Floating bag pill (mobile thumb zone, above the tab bar) */}
+      <AnimatePresence>
+        {totalUnits > 0 && !cartOpen && (
+          <motion.div
+            key="bag-pill"
+            className="md:hidden fixed bottom-[72px] inset-x-4 z-30"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12, transition: { duration: dur.fast, ease: ease.out } }}
+            transition={spring.smooth}
           >
-            <span><AnimatedNumber value={totalUnits} durationMs={180} /> item(s)</span>
-            <span className="inline-flex items-center gap-1">
-              <AnimatedNumber value={grandTotal} prefix="₹" /> • View Basket →
-            </span>
-          </button>
-        </div>
-      )}
-
-      {/* Floating Help pill: clears the mobile cart CTA (bottom-[72px]) and bottom-right toasts */}
-      {!supportOpen && !cartOpen && (
-        <button
-          type="button"
-          aria-label="Open Flyck Support"
-          onClick={() => {
-            setSupportOrder(null);
-            setSupportOpen(true);
-          }}
-          className="fixed z-[70] right-4 bottom-[132px] md:right-auto md:left-6 md:bottom-6 h-10 pl-3 pr-4 rounded-full apple-sheet-glass border apple-hairline inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--flyck-text)] btn-tactile cursor-pointer"
-          style={{ boxShadow: "var(--shadow-popover)" }}
-        >
-          <LifeBuoy className="w-4 h-4 text-[var(--flyck-accent-text)]" /> Help
-        </button>
-      )}
+            <Pressable
+              onClick={() => setCartOpen(true)}
+              aria-label={`View bag, ${totalUnits} ${totalUnits === 1 ? "item" : "items"}`}
+              className="apple-btn-primary flex h-12 w-full cursor-pointer items-center justify-between rounded-full px-5 text-sm font-bold"
+              style={{ boxShadow: "var(--shadow-popover)" }}
+            >
+              <span className="num-slashed">
+                <CountUp value={totalUnits} /> {totalUnits === 1 ? "item" : "items"}
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <CountUp value={grandTotal} kind="inr" className="num-slashed" />
+                <span>View bag</span>
+              </span>
+            </Pressable>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Mobile Bottom Tab Bar */}
       <nav
@@ -1510,340 +1559,369 @@ export default function CustomerPage({
         ].map((tab) => {
           const Icon = tab.icon;
           return (
-            <button
+            <Pressable
               key={tab.label}
-              type="button"
               onClick={tab.onClick}
-              className={`btn-tactile relative flex flex-col items-center justify-center gap-1 min-h-[44px] rounded-[12px] cursor-pointer transition-colors ${
-                tab.active
-                  ? "text-[var(--ink-primary)] font-bold"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              aria-current={tab.active ? "page" : undefined}
+              className={`relative flex min-h-[48px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[12px] transition-colors ${
+                tab.active ? "text-[var(--brand-ink)]" : "text-[var(--ink-muted)]"
               }`}
             >
               {tab.active && (
-                <span
+                <motion.span
+                  layoutId="mobile-tab-indicator"
                   aria-hidden="true"
-                  className="absolute top-1 w-6 h-[2px] rounded-full bg-[var(--accent)]"
+                  transition={spring.snap}
+                  className="absolute inset-x-0.5 inset-y-0.5 rounded-[12px] bg-[var(--brand-soft)]"
                 />
               )}
-              <Icon className="w-[18px] h-[18px]" />
-              <span className="text-[10px] font-medium">{tab.label}</span>
+              <Icon className="relative h-[18px] w-[18px]" />
+              <span className="relative text-[11px] font-medium">{tab.label}</span>
               {tab.badge && (
-                <span className="absolute top-1 right-3 min-w-[16px] h-4 px-1 rounded-full apple-btn-primary text-[9px] font-bold flex items-center justify-center tabular-nums">
+                <span className="num-slashed absolute right-3 top-0 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-[var(--accent-ink)]">
                   {tab.badge}
                 </span>
               )}
-            </button>
+            </Pressable>
           );
         })}
       </nav>
 
-      {/* Cart & Checkout Drawer / Bottom Sheet */}
-      {cartOpen && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-stretch md:justify-end bg-black/40">
+      {/* Bag drawer: side panel on desktop, bottom sheet on phones */}
+      <AnimatePresence>
+        {cartOpen && (
           <div
-            className="absolute inset-0"
-            onClick={() => setCartOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="relative w-full md:w-[420px] max-h-[90dvh] md:max-h-full apple-sheet-glass border rounded-t-[18px] md:rounded-none md:border-l flex flex-col animate-apple-sheet">
-            <div className="h-14 px-5 border-b apple-hairline flex items-center justify-between shrink-0 gap-2">
-              <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">
-                Basket (<AnimatedNumber value={totalUnits} durationMs={180} />)
-              </h2>
-              <div className="flex items-center gap-2">
-                {cart.length > 0 && (
-                  <HoldToConfirmButton
-                    label="Clear"
-                    holdingLabel="Hold…"
-                    confirmedLabel="Cleared"
-                    onConfirm={() => void handleClearCart()}
-                    className="h-8 px-3"
-                  />
-                )}
-                <button
-                  type="button"
-                  onClick={() => setCartOpen(false)}
-                  aria-label="Close basket"
-                  className="btn-tactile w-8 h-8 rounded-full bg-[var(--surface-3)] flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+            key="bag"
+            className="fixed inset-0 z-50 flex items-end md:items-stretch md:justify-end"
+          >
+            <motion.div
+              className="absolute inset-0 bg-[var(--scrim)]"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: dur.panel, ease: ease.out }}
+              onClick={() => setCartOpen(false)}
+              aria-hidden="true"
+            />
+            <motion.aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="Your bag"
+              initial={isDesktopViewport() ? { x: 48, opacity: 0 } : { y: 64, opacity: 0 }}
+              animate={{ x: 0, y: 0, opacity: 1 }}
+              exit={
+                isDesktopViewport()
+                  ? { x: 32, opacity: 0, transition: { duration: dur.base, ease: ease.out } }
+                  : { y: 48, opacity: 0, transition: { duration: dur.base, ease: ease.out } }
+              }
+              transition={spring.smooth}
+              style={{ boxShadow: "var(--rim), var(--shadow-overlay)" }}
+              className="relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-[var(--surface-2)] md:max-h-full md:w-[440px] md:rounded-l-[28px] md:rounded-r-none"
+            >
+              <div className="flex h-16 shrink-0 items-center justify-between gap-2 px-5">
+                <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">
+                  Your bag
+                  {totalUnits > 0 && (
+                    <span className="ml-2 inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[var(--brand-soft)] px-2 align-middle text-xs font-semibold text-[var(--brand-ink)]">
+                      <CountUp value={totalUnits} className="num-slashed" />
+                    </span>
+                  )}
+                </h2>
+                <div className="flex items-center gap-2">
+                  {cart.length > 0 && (
+                    <HoldToConfirmButton
+                      label="Clear"
+                      holdingLabel="Hold"
+                      confirmedLabel="Cleared"
+                      onConfirm={() => void handleClearCart()}
+                      className="h-11 px-4"
+                    />
+                  )}
+                  <Pressable
+                    onClick={() => setCartOpen(false)}
+                    aria-label="Close bag"
+                    className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)]"
+                  >
+                    <X className="h-4 w-4" />
+                  </Pressable>
+                </div>
               </div>
-            </div>
 
-            <ElasticScrollContainer axis="y" className="flex-1 overflow-y-auto p-5 space-y-4">
-              {cart.length === 0 ? (
-                <p className="text-sm text-[var(--ink-secondary)] text-center py-12">
-                  Your basket is empty.
-                </p>
-              ) : (
-                <>
-                  <div ref={cartListRef} className="divide-y apple-hairline">
-                    {cart.map((c) => {
-                      const meta = skuMeta[c.sku];
-                      const displayName = c.productName ?? meta?.name ?? null;
-                      const displayPack =
-                        c.packSizeDisplay ?? c.unit ?? meta?.packSizeDisplay ?? null;
-                      const resolvedPrice =
-                        c.unitPrice != null
-                          ? Number(c.unitPrice)
-                          : meta?.sellingPrice != null
-                            ? Number(meta.sellingPrice)
-                            : null;
-                      const imgKey = c.imageKey ?? meta?.imageKey;
-                      const imgUrl = c.imageUrl ?? meta?.imageUrl;
-                      const catSlug = c.categorySlug ?? meta?.categorySlug;
-                      return (
-                        <div
-                          key={c.sku}
-                          data-flip-key={c.sku}
-                          className="py-3 flex items-center justify-between gap-3"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-11 h-11 rounded-[8px] overflow-hidden shrink-0">
-                              <ProductMedia
-                                imageKey={imgKey}
-                                imageUrl={imgUrl}
-                                categorySlug={catSlug}
-                                alt={displayName ?? "Basket item"}
-                                size={88}
-                                imgClassName="p-1"
-                                iconSizeClass="w-5 h-5"
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              {displayName ? (
-                                <div className="text-xs font-semibold text-[var(--flyck-text)] truncate">
-                                  {displayName}
-                                </div>
-                              ) : (
-                                <div className="flyck-skeleton h-3.5 w-32 rounded-[4px] mb-1" />
-                              )}
-                              <div className="text-[11px] text-[var(--flyck-text-secondary)] tabular-nums">
-                                {displayPack ? `${displayPack} • ` : ""}
-                                {resolvedPrice != null ? (
-                                  <>₹{resolvedPrice.toFixed(0)} × {c.quantity}</>
+              <ElasticScrollContainer axis="y" className="flex-1 space-y-5 overflow-y-auto px-4 pb-5 pt-1">
+                {cart.length === 0 ? (
+                  <div className="flex flex-col items-center gap-3 py-14 text-center">
+                    <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--brand-soft)] text-[var(--brand-ink)]">
+                      <ShoppingBag className="h-6 w-6" />
+                    </span>
+                    <div className="space-y-1">
+                      <p className="text-base font-semibold text-[var(--ink-primary)]">Your bag is empty</p>
+                      <p className="text-sm text-[var(--ink-secondary)]">Add a few essentials and they will show up here.</p>
+                    </div>
+                    <Pressable
+                      onClick={() => setCartOpen(false)}
+                      className="apple-btn-primary mt-1 h-11 cursor-pointer whitespace-nowrap rounded-full px-6 text-sm font-bold"
+                    >
+                      Keep shopping
+                    </Pressable>
+                  </div>
+                ) : (
+                  <>
+                    <div ref={cartListRef} className="space-y-2">
+                      {cart.map((c) => {
+                        const meta = skuMeta[c.sku];
+                        const displayName = c.productName ?? meta?.name ?? null;
+                        const displayPack =
+                          c.packSizeDisplay ?? c.unit ?? meta?.packSizeDisplay ?? null;
+                        const resolvedPrice =
+                          c.unitPrice != null
+                            ? Number(c.unitPrice)
+                            : meta?.sellingPrice != null
+                              ? Number(meta.sellingPrice)
+                              : null;
+                        const imgKey = c.imageKey ?? meta?.imageKey;
+                        const imgUrl = c.imageUrl ?? meta?.imageUrl;
+                        const catSlug = c.categorySlug ?? meta?.categorySlug;
+                        return (
+                          <div
+                            key={c.sku}
+                            data-flip-key={c.sku}
+                            className="flex items-center justify-between gap-3 rounded-[16px] bg-[var(--surface-1)] p-2"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div className="h-14 w-14 shrink-0 overflow-hidden rounded-[12px]">
+                                <ProductMedia
+                                  imageKey={imgKey}
+                                  imageUrl={imgUrl}
+                                  categorySlug={catSlug}
+                                  alt={displayName ?? "Bag item"}
+                                  size={112}
+                                  imgClassName="p-1.5"
+                                  iconSizeClass="w-5 h-5"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                {displayName ? (
+                                  <div className="truncate text-sm font-semibold text-[var(--ink-primary)]">
+                                    {displayName}
+                                  </div>
                                 ) : (
-                                  <>Qty {c.quantity}</>
+                                  <div className="flyck-skeleton mb-1 h-4 w-32 rounded-[4px]" />
                                 )}
-                                {c.freshnessTag ? ` • ${c.freshnessTag}` : ""}
+                                <div className="num-slashed truncate text-xs text-[var(--ink-secondary)]">
+                                  {displayPack ? `${displayPack} · ` : ""}
+                                  {resolvedPrice != null ? formatINR(resolvedPrice * c.quantity, 0) : `Qty ${c.quantity}`}
+                                  {c.freshnessTag ? ` · ${c.freshnessTag}` : ""}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <div className="h-8 inline-flex items-center gap-1 px-1 rounded-full bg-[var(--flyck-studio)]">
-                              <button
-                                type="button"
+                            <div className="inline-flex h-11 shrink-0 items-center rounded-full bg-[var(--surface-3)]">
+                              <Pressable
                                 onClick={() => void updateCart(c.sku, c.quantity - 1)}
-                                className="w-6 h-6 flex items-center justify-center cursor-pointer"
+                                aria-label={`Decrease quantity of ${displayName ?? "item"}`}
+                                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full"
                               >
-                                <Minus className="w-3 h-3" />
-                              </button>
-                              <span className="text-xs font-semibold tabular-nums min-w-[16px] text-center">
-                                {c.quantity}
-                              </span>
-                              <button
-                                type="button"
+                                <Minus className="h-3.5 w-3.5" />
+                              </Pressable>
+                              <CountUp value={c.quantity} className="num-slashed min-w-[20px] text-center text-sm font-semibold" />
+                              <Pressable
                                 onClick={() => void updateCart(c.sku, c.quantity + 1)}
-                                className="w-6 h-6 flex items-center justify-center cursor-pointer"
+                                aria-label={`Increase quantity of ${displayName ?? "item"}`}
+                                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full"
                               >
-                                <Plus className="w-3 h-3" />
-                              </button>
+                                <Plus className="h-3.5 w-3.5" />
+                              </Pressable>
                             </div>
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Coupon */}
-                  <div className="space-y-2">
-                    <div className="flex gap-2">
-                      <input
-                        value={couponInput}
-                        onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                        placeholder="Promo code"
-                        className="input-field flex-1 h-9 px-3 rounded-[10px] text-xs uppercase"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAppliedCouponCode(couponInput);
-                          setLockedQuote(null);
-                          void fetchBillPreview(couponInput, riderTip);
-                        }}
-                        className="h-9 px-3.5 rounded-full bg-[var(--flyck-studio)] text-xs font-semibold text-[var(--flyck-text)] cursor-pointer"
-                      >
-                        Apply
-                      </button>
+                        );
+                      })}
                     </div>
-                    {bill?.couponMessage && (
-                      <div className="text-[11px] font-medium text-[var(--flyck-accent-text)]">
-                        {bill.couponMessage}
-                      </div>
-                    )}
-                    {coupons.length > 0 && !bill?.appliedCoupon && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const code = coupons[0].code;
-                          setCouponInput(code);
-                          setAppliedCouponCode(code);
-                          void fetchBillPreview(code, riderTip);
-                        }}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
-                      >
-                        <Tag className="w-3 h-3" /> Apply {coupons[0].code}
-                      </button>
-                    )}
-                  </div>
 
-                  {/* Tips & Delivery Instructions */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-[var(--flyck-text-secondary)]">
-                        Partner tip
-                      </span>
-                      <div className="flex gap-1">
-                        {TIP_OPTIONS.map((t) => (
-                          <button
-                            key={t}
-                            type="button"
-                            onClick={() => {
-                              setRiderTip(t);
-                              setLockedQuote(null);
-                              void fetchBillPreview(appliedCouponCode, t);
-                            }}
-                            className={`h-7 px-2 rounded-full text-[11px] font-semibold border cursor-pointer tabular-nums ${
-                              riderTip === t
-                                ? "bg-[var(--flyck-accent)] text-[var(--accent-ink)] border-transparent"
-                                : "border-[var(--flyck-border)] bg-[var(--flyck-surface)] text-[var(--flyck-text-secondary)]"
-                            }`}
-                          >
-                            {t === 0 ? "0" : `₹${t}`}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {INSTRUCTION_PRESETS.map((p) => (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() =>
-                            setDeliveryInstructions(deliveryInstructions === p ? "" : p)
-                          }
-                          className={`px-2.5 py-1 rounded-full text-[11px] border cursor-pointer ${
-                            deliveryInstructions === p
-                              ? "border-[var(--accent-border-safe)] text-[var(--flyck-accent-text)] bg-[var(--flyck-accent-soft)]"
-                              : "border-[var(--flyck-border)] text-[var(--flyck-text-secondary)]"
-                          }`}
+                    {/* Promo code */}
+                    <section className="space-y-2" aria-label="Promo code">
+                      <div className="flex gap-2">
+                        <input
+                          value={couponInput}
+                          onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                          placeholder="Promo code"
+                          aria-label="Promo code"
+                          className="input-field h-11 min-w-0 flex-1 rounded-[14px] px-4 text-sm uppercase"
+                        />
+                        <Pressable
+                          onClick={() => {
+                            setAppliedCouponCode(couponInput);
+                            setLockedQuote(null);
+                            void fetchBillPreview(couponInput, riderTip);
+                          }}
+                          className="h-11 cursor-pointer whitespace-nowrap rounded-full bg-[var(--surface-3)] px-5 text-sm font-semibold text-[var(--ink-primary)]"
                         >
-                          {p}
+                          Apply
+                        </Pressable>
+                      </div>
+                      {bill?.couponMessage && (
+                        <p className="px-1 text-[13px] font-medium text-[var(--brand-ink)]">{bill.couponMessage}</p>
+                      )}
+                      {coupons.length > 0 && !bill?.appliedCoupon && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const code = coupons[0].code;
+                            setCouponInput(code);
+                            setAppliedCouponCode(code);
+                            void fetchBillPreview(code, riderTip);
+                          }}
+                          className="inline-flex h-11 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent-soft)] px-4 text-[13px] font-semibold text-[var(--ink-primary)]"
+                        >
+                          <Tag className="h-3.5 w-3.5" /> Use {coupons[0].code}
                         </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* True-Price Summary */}
-                  {bill && (
-                    <div className="p-3.5 rounded-[14px] bg-[var(--flyck-studio)] space-y-1.5 text-xs tabular-nums">
-                      <div className="flex justify-between text-[var(--flyck-text-secondary)]">
-                        <span>Item total (incl. GST)</span>
-                        <span>₹{Number(bill.itemTotal).toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between text-[var(--flyck-text-secondary)]">
-                        <span>Delivery</span>
-                        <span>
-                          {Number(bill.deliveryFee) === 0
-                            ? "Free"
-                            : `₹${Number(bill.deliveryFee).toFixed(2)}`}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-[var(--flyck-text-secondary)]">
-                        <span>Handling</span>
-                        <span>₹{Number(bill.handlingFee).toFixed(2)}</span>
-                      </div>
-                      {Number(bill.smallCartFee) > 0 && (
-                        <div className="flex justify-between text-[var(--flyck-text-secondary)]">
-                          <span>Small cart fee</span>
-                          <span>₹{Number(bill.smallCartFee).toFixed(2)}</span>
-                        </div>
                       )}
-                      {Number(bill.discountAmount) > 0 && (
-                        <div className="flex justify-between text-[var(--flyck-accent-text)] font-semibold">
-                          <span>Discount ({bill.appliedCoupon})</span>
-                          <span>-₹{Number(bill.discountAmount).toFixed(2)}</span>
+                    </section>
+
+                    {/* Tip and delivery notes */}
+                    <section className="space-y-3" aria-label="Tip and delivery notes">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-sm text-[var(--ink-secondary)]">Tip your delivery partner</span>
+                        <div className="flex gap-1.5">
+                          {TIP_OPTIONS.map((t) => {
+                            const on = riderTip === t;
+                            return (
+                              <button
+                                key={t}
+                                type="button"
+                                aria-pressed={on}
+                                onClick={() => {
+                                  setRiderTip(t);
+                                  setLockedQuote(null);
+                                  void fetchBillPreview(appliedCouponCode, t);
+                                }}
+                                className={`num-slashed h-11 min-w-11 cursor-pointer whitespace-nowrap rounded-full px-3 text-[13px] font-semibold transition-colors ${
+                                  on
+                                    ? "bg-[var(--brand)] text-[var(--ink-inverse)]"
+                                    : "bg-[var(--surface-3)] text-[var(--ink-secondary)]"
+                                }`}
+                              >
+                                {t === 0 ? "None" : `₹${t}`}
+                              </button>
+                            );
+                          })}
                         </div>
-                      )}
-                      {Number(bill.riderTip) > 0 && (
-                        <div className="flex justify-between text-[var(--flyck-text-secondary)]">
-                          <span>Partner tip</span>
-                          <span>₹{Number(bill.riderTip).toFixed(2)}</span>
-                        </div>
-                      )}
-                      <div className="pt-2 mt-1 border-t apple-hairline flex justify-between text-sm font-bold text-[var(--ink-primary)]">
-                        <span>To pay</span>
-                        <AnimatedNumber value={grandTotal} decimals={2} prefix="₹" />
                       </div>
-                    </div>
-                  )}
+                      <div className="flex flex-wrap gap-2">
+                        {INSTRUCTION_PRESETS.map((p) => {
+                          const on = deliveryInstructions === p;
+                          return (
+                            <button
+                              key={p}
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() => setDeliveryInstructions(on ? "" : p)}
+                              className={`h-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-[13px] font-medium transition-colors ${
+                                on
+                                  ? "bg-[var(--brand-soft)] text-[var(--brand-ink)]"
+                                  : "bg-[var(--surface-3)] text-[var(--ink-secondary)]"
+                              }`}
+                            >
+                              {p}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
 
-                  {lockedQuote && (
-                    <div className="text-[11px] font-mono text-[var(--flyck-accent-text)] flex items-center gap-1.5">
-                      <Lock className="w-3 h-3" /> Quote locked: {lockedQuote.quoteId}
-                    </div>
-                  )}
+                    {/* Bill */}
+                    {bill && (
+                      <dl className="num-slashed space-y-2 rounded-[16px] bg-[var(--surface-3)] p-4 text-sm">
+                        <div className="flex justify-between text-[var(--ink-secondary)]">
+                          <dt>Items (incl. GST)</dt>
+                          <dd>{formatINR(Number(bill.itemTotal), 2)}</dd>
+                        </div>
+                        <div className="flex justify-between text-[var(--ink-secondary)]">
+                          <dt>Delivery</dt>
+                          <dd>{Number(bill.deliveryFee) === 0 ? "Free" : formatINR(Number(bill.deliveryFee), 2)}</dd>
+                        </div>
+                        <div className="flex justify-between text-[var(--ink-secondary)]">
+                          <dt>Handling</dt>
+                          <dd>{formatINR(Number(bill.handlingFee), 2)}</dd>
+                        </div>
+                        {Number(bill.smallCartFee) > 0 && (
+                          <div className="flex justify-between text-[var(--ink-secondary)]">
+                            <dt>Small order fee</dt>
+                            <dd>{formatINR(Number(bill.smallCartFee), 2)}</dd>
+                          </div>
+                        )}
+                        {Number(bill.discountAmount) > 0 && (
+                          <div className="flex justify-between font-semibold text-[var(--brand-ink)]">
+                            <dt>Discount ({bill.appliedCoupon})</dt>
+                            <dd>-{formatINR(Number(bill.discountAmount), 2)}</dd>
+                          </div>
+                        )}
+                        {Number(bill.riderTip) > 0 && (
+                          <div className="flex justify-between text-[var(--ink-secondary)]">
+                            <dt>Tip</dt>
+                            <dd>{formatINR(Number(bill.riderTip), 2)}</dd>
+                          </div>
+                        )}
+                        <div className="flex justify-between pt-1 text-base font-bold text-[var(--ink-primary)]">
+                          <dt>To pay</dt>
+                          <dd>
+                            <CountUp value={grandTotal} kind="inr" decimals={2} />
+                          </dd>
+                        </div>
+                      </dl>
+                    )}
 
-                  <div className="space-y-2">
-                    <input
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      placeholder="Delivery address"
-                      className="input-field w-full h-10 px-3 rounded-[10px] text-xs"
-                    />
-                    <select
-                      value={paymentMethod}
-                      onChange={(e) =>
-                        setPaymentMethod(e.target.value as PaymentMethod)
-                      }
-                      className="input-field w-full h-10 px-3 rounded-[10px] text-xs"
-                    >
-                      <option value="ONLINE">Online (UPI / Card)</option>
-                      <option value="COD">Cash on Delivery</option>
-                    </select>
-                  </div>
-                </>
+                    {lockedQuote && (
+                      <p className="flex items-center gap-1.5 px-1 text-[13px] font-medium text-[var(--brand-ink)]">
+                        <Lock className="h-3.5 w-3.5" /> Price locked for 10 minutes
+                      </p>
+                    )}
+
+                    <section className="space-y-2" aria-label="Delivery and payment">
+                      <input
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="Delivery address"
+                        aria-label="Delivery address"
+                        className="input-field h-12 w-full rounded-[14px] px-4 text-sm"
+                      />
+                      <select
+                        value={paymentMethod}
+                        aria-label="Payment method"
+                        onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                        className="input-field h-12 w-full rounded-[14px] px-4 text-sm"
+                      >
+                        <option value="ONLINE">Online (UPI or card)</option>
+                        <option value="COD">Cash on delivery</option>
+                      </select>
+                    </section>
+                  </>
+                )}
+              </ElasticScrollContainer>
+
+              {cart.length > 0 && (
+                <div className="flex shrink-0 gap-2 bg-[var(--surface-1)] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+                  <Pressable
+                    disabled={busy}
+                    onClick={() => void handleLockQuote()}
+                    aria-label="Lock this price for 10 minutes"
+                    className="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] disabled:opacity-50"
+                  >
+                    <Lock className="h-4 w-4" />
+                  </Pressable>
+                  <Pressable
+                    disabled={busy}
+                    onClick={() => void handleCheckout()}
+                    className="apple-btn-primary flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-bold disabled:opacity-60"
+                  >
+                    {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                    <span>Checkout</span>
+                    <CountUp value={grandTotal} kind="inr" decimals={2} className="num-slashed" />
+                  </Pressable>
+                </div>
               )}
-            </ElasticScrollContainer>
-
-            {cart.length > 0 && (
-              <div className="p-4 border-t apple-hairline shrink-0 flex gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleLockQuote()}
-                  title="Lock 10-min quote"
-                  className="btn-tactile h-11 w-11 rounded-full bg-[var(--surface-3)] flex items-center justify-center cursor-pointer"
-                >
-                  <Lock className="w-4 h-4 text-[var(--ink-primary)]" />
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleCheckout()}
-                  className="flex-1 h-11 rounded-full apple-btn-primary text-sm font-bold flex items-center justify-center gap-2 cursor-pointer tabular-nums"
-                >
-                  {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>Checkout •</span>
-                  <AnimatedNumber value={grandTotal} decimals={2} prefix="₹" />
-                </button>
-              </div>
-            )}
-          </aside>
-        </div>
-      )}
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Modals & Sheets */}
       {storeInfo && (

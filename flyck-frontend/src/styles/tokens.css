@@ -1,56 +1,121 @@
-/* Flyck Design System — 60-30-10 Palette, 4pt Spacing, 3-Layer Depth, Concentric Radii */
+/*
+ * Flyck design tokens: Forest Pine & Warm Market.
+ *
+ * Layers, in order:
+ *   1. Primitives  - OKLCH ramps (pine + tinted neutral at hue 155, golden accent)
+ *   2. Semantics   - light theme on :root, dark theme on [data-theme="dark"]
+ *   3. Legacy aliases - every pre-redesign token name still resolves, so views that
+ *                       have not been migrated yet keep working and pick up the new palette
+ *   4. Scales      - spacing (4pt), radius (concentric), motion, type
+ *
+ * Golden yellow (--accent) is reserved for primary actions, the Bag button and discount
+ * tags. Anything that only needs an accent colour for text or borders uses pine.
+ */
 
 :root {
   color-scheme: light;
 
-  /* 60-30-10 Light Mode: 60% #F2F4F1 canvas, 30% #1C1D20 ink/structure, 10% #FFC928 accent */
-  --surface-0: #f2f4f1;
-  --surface-1: #fafbfa;
-  --surface-2: #ffffff;
-  --surface-3: #e6e9e4;
-  --surface-glass-nav: rgba(242, 244, 241, 0.84);
-  --surface-glass-sheet: rgba(255, 255, 255, 0.92);
+  /* 1. Primitives ---------------------------------------------------------- */
+  --pine-50: oklch(0.975 0.012 155);
+  --pine-100: oklch(0.95 0.025 155);
+  --pine-200: oklch(0.905 0.045 155);
+  --pine-300: oklch(0.84 0.075 155);
+  --pine-400: oklch(0.74 0.105 155);
+  --pine-500: oklch(0.64 0.118 155);
+  --pine-600: oklch(0.54 0.108 155);
+  --pine-700: oklch(0.45 0.092 155);
+  --pine-800: oklch(0.36 0.072 155);
+  --pine-900: oklch(0.28 0.055 155);
+  --pine-950: oklch(0.2 0.04 155);
 
-  --ink-primary: #1c1d20;
-  --ink-secondary: rgba(28, 29, 32, 0.72);
-  --ink-muted: rgba(28, 29, 32, 0.56);
-  --ink-inverse: #f2f4f1;
+  --neutral-25: oklch(0.99 0.004 155);
+  --neutral-50: oklch(0.972 0.007 155);
+  --neutral-100: oklch(0.948 0.009 155);
+  --neutral-200: oklch(0.915 0.01 155);
+  --neutral-300: oklch(0.86 0.011 155);
+  --neutral-400: oklch(0.76 0.012 155);
+  --neutral-500: oklch(0.64 0.014 155);
+  --neutral-600: oklch(0.5 0.014 155);
+  --neutral-700: oklch(0.4 0.014 155);
+  --neutral-800: oklch(0.31 0.014 155);
+  --neutral-850: oklch(0.26 0.013 155);
+  --neutral-900: oklch(0.22 0.012 155);
+  --neutral-925: oklch(0.195 0.011 155);
+  --neutral-950: oklch(0.16 0.01 155);
 
-  --border-subtle: rgba(28, 29, 32, 0.08);
-  --border-strong: rgba(28, 29, 32, 0.16);
+  --gold-400: oklch(0.86 0.17 88);
+  --gold-500: oklch(0.82 0.165 85);
+  --gold-100: oklch(0.94 0.07 92);
+  --lime-300: oklch(0.88 0.14 125);
 
-  /* Accent: #FFC928 with guaranteed WCAG AA dark ink on fills */
-  --accent: #ffc928;
-  --accent-hover: #f2bc1b;
-  --accent-ink: #1c1d20;
-  --accent-soft: rgba(255, 201, 40, 0.22);
-  /* Accessible darker amber stroke/label ONLY for tiny standalone light-mode cues */
-  --accent-text-safe: #1c1d20;
-  --accent-border-safe: #9e7400;
+  /* 2. Semantics: light ------------------------------------------------------ */
+  --surface-0: var(--neutral-50); /* canvas */
+  --surface-1: var(--neutral-25); /* lifted card */
+  --surface-2: oklch(0.997 0.003 155); /* popup, sheet, menu */
+  --surface-3: var(--neutral-100); /* chip, sunken well */
+  --surface-glass-nav: oklch(0.972 0.007 155 / 0.84);
+  --surface-glass-sheet: oklch(0.997 0.003 155 / 0.92);
 
-  /* Restrained semantic status colors */
-  --status-success: #166534;
-  --status-success-soft: rgba(22, 101, 52, 0.10);
-  --status-warn: #92400e;
-  --status-warn-soft: rgba(146, 64, 14, 0.10);
-  --status-danger: #b42318;
-  --status-danger-soft: rgba(180, 35, 24, 0.10);
+  --ink-primary: var(--neutral-950);
+  --ink-secondary: var(--neutral-700);
+  --ink-muted: var(--neutral-600); /* smallest text allowed; neutral-500 is icons only */
+  --ink-inverse: var(--neutral-50);
+  --ink-disabled: var(--neutral-500);
 
-  /* Layer-2 ambient elevation ONLY (never on flat cards) */
-  --shadow-overlay:
-    0 1px 2px rgba(28, 29, 32, 0.04),
-    0 8px 24px rgba(28, 29, 32, 0.08),
-    0 24px 48px rgba(28, 29, 32, 0.06);
-  --shadow-popover:
-    0 1px 2px rgba(28, 29, 32, 0.06),
-    0 8px 20px rgba(28, 29, 32, 0.10);
+  --border-subtle: oklch(0.3 0.05 155 / 0.11);
+  --border-strong: oklch(0.3 0.05 155 / 0.2);
 
-  /* Backward-compatible semantic aliases */
+  --brand: var(--pine-700);
+  --brand-soft: var(--pine-100);
+  --brand-ink: var(--pine-800);
+
+  --accent: var(--gold-400);
+  --accent-hover: var(--gold-500);
+  --accent-ink: var(--pine-950);
+  --accent-soft: var(--gold-100);
+  --accent-text-safe: var(--pine-700);
+  --accent-border-safe: var(--pine-600);
+  --focus-ring: var(--pine-800); /* forest-pine ink: 9:1+ on every light surface */
+
+  --status-success: oklch(0.46 0.12 150);
+  --status-success-soft: oklch(0.46 0.12 150 / 0.1);
+  --status-warn: oklch(0.5 0.11 65);
+  --status-warn-soft: oklch(0.5 0.11 65 / 0.1);
+  --status-danger: oklch(0.52 0.19 27);
+  --status-danger-soft: oklch(0.52 0.19 27 / 0.1);
+
+  /* Banner (deep pine panel with light ink) */
+  --banner-bg: var(--pine-900);
+  --banner-ink: var(--pine-50);
+  --banner-ink-muted: var(--pine-200);
+  --banner-outline: var(--pine-50);
+  --banner-herb: var(--pine-500);
+  --banner-citrus: var(--lime-300);
+
+  /* Aisle tiles: four earthy tints, one uniform pine ink. No purple, indigo or blue-violet. */
+  --tint-sage: oklch(0.93 0.035 150);
+  --tint-oat: oklch(0.945 0.03 88);
+  --tint-clay: oklch(0.925 0.04 45);
+  --tint-stone: oklch(0.94 0.01 100);
+  --tint-ink: var(--pine-800);
+
+  /* Hover spotlight (Spotlight component) */
+  --spotlight: oklch(1 0 0 / 0.55);
+
+  /* Elevation: pine-tinted shadows, plus an amber glow under yellow fills */
+  --rim: 0 0 0 0 transparent;
+  --shadow-card: 0 1px 2px oklch(0.3 0.05 155 / 0.06), 0 4px 14px -4px oklch(0.3 0.05 155 / 0.1);
+  --shadow-overlay: 0 2px 4px oklch(0.3 0.05 155 / 0.06), 0 16px 40px -8px oklch(0.3 0.06 155 / 0.2);
+  --shadow-popover: 0 1px 2px oklch(0.3 0.05 155 / 0.08), 0 10px 24px -6px oklch(0.3 0.06 155 / 0.16);
+  --shadow-accent: 0 1px 2px oklch(0.55 0.13 80 / 0.3), 0 6px 16px -4px oklch(0.7 0.15 85 / 0.45);
+  --scrim: oklch(0.16 0.02 155 / 0.45);
+
+  /* 3. Legacy aliases (names used by views that are not migrated yet) --------- */
   --flyck-bg: var(--surface-0);
   --flyck-surface: var(--surface-1);
   --flyck-elevated: var(--surface-2);
   --flyck-studio: var(--surface-3);
-  --flyck-studio-hover: #dde1da;
+  --flyck-studio-hover: var(--neutral-200);
   --flyck-nav-glass: var(--surface-glass-nav);
   --flyck-sheet-glass: var(--surface-glass-sheet);
   --flyck-text: var(--ink-primary);
@@ -70,7 +135,10 @@
   --flyck-success: var(--status-success);
   --flyck-success-soft: var(--status-success-soft);
 
-  /* 4-point spacing tokens */
+  /* 4. Scales ------------------------------------------------------------------ */
+
+  /* Spacing, 4pt base */
+  --space-0_5: 2px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -82,61 +150,105 @@
   --space-12: 48px;
   --space-14: 56px;
   --space-16: 64px;
+  --space-20: 80px;
 
-  /* Concentric Radii: inner = max(0, outer - padding) */
-  --radius-hero: 24px;
-  --radius-sheet: 24px;
-  --radius-card: 20px;
-  --radius-panel: 12px;
-  --radius-tile: 8px;   /* inside 20px card with 12px padding */
-  --radius-control: 8px;
+  /* Radius, concentric: inner = outer - gap. 20/8 -> 12, 28/12 -> 16, 28/16 -> 12, 16/8 -> 8 */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 28px;
   --radius-pill: 9999px;
+  --radius-hero: var(--radius-2xl);
+  --radius-sheet: var(--radius-2xl);
+  --radius-card: var(--radius-xl);
+  --radius-panel: var(--radius-md);
+  --radius-tile: var(--radius-sm);
+  --radius-control: var(--radius-sm);
 
-  /* Restrained Apple-grade easing & timing */
-  --ease-craft: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  /* Motion: durations (ms). Spring physics live in src/motion/tokens.ts; the linear()
+     curves below are the same springs for CSS-only transitions. */
+  --dur-press: 90ms;
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-normal: var(--dur-base);
+  --dur-panel: 320ms;
+  --dur-slow: var(--dur-panel);
+  --dur-count: 380ms;
+  --dur-theme: 460ms;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-craft: var(--ease-out);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-apple: cubic-bezier(0.25, 0.1, 0.25, 1);
-  --dur-fast: 140ms;
-  --dur-normal: 240ms;
-  --dur-slow: 360ms;
+  --ease-spring: linear(0, 0.0676, 0.2116, 0.3757, 0.5302, 0.6596, 0.7644, 0.8437, 0.9009, 0.9402, 0.9668, 0.9838, 0.994, 0.9997, 1.0025, 1.0036, 1.0037, 1.0033, 1.0027, 1.0021, 1.0016, 1.0011, 1);
+  --ease-spring-snap: var(--ease-spring);
+  --ease-spring-smooth: linear(0, 0.0599, 0.1884, 0.3386, 0.4862, 0.6142, 0.7199, 0.8032, 0.8671, 0.9131, 0.9457, 0.9681, 0.983, 0.9923, 0.9979, 1.001, 1.0024, 1.0029, 1.0029, 1.0025, 1.0021, 1.0017, 1);
+  --dur-spring-snap: 340ms;
+  --dur-spring-smooth: 410ms;
+
+  /* Type */
+  --font-sans-stack: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display-stack: "Inter Display", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono-stack: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
 
-  /* 60-30-10 Dark Mode: 60% #1C1D20 canvas, 30% #F2F4F1 ink/structure, 10% #FFC928 accent */
-  --surface-0: #1c1d20;
-  --surface-1: #24262a;
-  --surface-2: #2c2f35;
-  --surface-3: #343840;
-  --surface-glass-nav: rgba(28, 29, 32, 0.84);
-  --surface-glass-sheet: rgba(44, 47, 53, 0.92);
+  /* Page darkest, card lighter, popup lightest. Each raised tier gets a 1px top rim. */
+  --surface-0: oklch(0.185 0.01 155);
+  --surface-1: oklch(0.225 0.011 155);
+  --surface-2: oklch(0.31 0.012 155);
+  --surface-3: oklch(0.27 0.012 155);
+  --surface-glass-nav: oklch(0.185 0.01 155 / 0.84);
+  --surface-glass-sheet: oklch(0.27 0.012 155 / 0.92);
 
-  --ink-primary: #f2f4f1;
-  --ink-secondary: rgba(242, 244, 241, 0.72);
-  --ink-muted: rgba(242, 244, 241, 0.52);
-  --ink-inverse: #1c1d20;
+  --ink-primary: oklch(0.965 0.007 155);
+  --ink-secondary: oklch(0.81 0.01 155);
+  --ink-muted: oklch(0.7 0.012 155);
+  --ink-inverse: var(--neutral-950);
+  --ink-disabled: oklch(0.55 0.012 155);
 
-  --border-subtle: rgba(242, 244, 241, 0.08);
-  --border-strong: rgba(242, 244, 241, 0.16);
+  --border-subtle: oklch(1 0 0 / 0.08);
+  --border-strong: oklch(1 0 0 / 0.16);
 
-  --accent: #ffc928;
-  --accent-hover: #ffd352;
-  --accent-ink: #1c1d20;
-  --accent-soft: rgba(255, 201, 40, 0.16);
-  --accent-text-safe: #ffc928;
-  --accent-border-safe: #ffc928;
+  --brand: var(--pine-300);
+  --brand-soft: oklch(0.3 0.04 155);
+  --brand-ink: var(--pine-200);
 
-  --status-success: #7ee787;
-  --status-success-soft: rgba(126, 231, 135, 0.14);
-  --status-warn: #ffd352;
-  --status-warn-soft: rgba(255, 201, 40, 0.14);
-  --status-danger: #ff7b72;
-  --status-danger-soft: rgba(255, 123, 114, 0.14);
+  --accent-soft: oklch(0.86 0.17 88 / 0.16);
+  --accent-text-safe: var(--pine-300);
+  --accent-border-safe: var(--pine-300);
+  --focus-ring: var(--pine-300); /* light pine ink on dark surfaces */
 
-  /* Dark mode relies on luminance stepping + faint #F2F4F1 hairlines, minimal shadow */
-  --shadow-overlay: 0 0 0 1px rgba(242, 244, 241, 0.08);
-  --shadow-popover: 0 0 0 1px rgba(242, 244, 241, 0.10);
+  --status-success: oklch(0.8 0.14 150);
+  --status-success-soft: oklch(0.8 0.14 150 / 0.14);
+  --status-warn: oklch(0.8 0.12 75);
+  --status-warn-soft: oklch(0.8 0.12 75 / 0.14);
+  --status-danger: oklch(0.74 0.14 27);
+  --status-danger-soft: oklch(0.74 0.14 27 / 0.14);
 
-  --flyck-studio-hover: #3d424b;
+  --banner-bg: var(--pine-800);
+  --banner-ink: var(--pine-50);
+  --banner-ink-muted: var(--pine-200);
+  --banner-herb: var(--pine-600);
+
+  --tint-sage: oklch(0.3 0.035 150);
+  --tint-oat: oklch(0.31 0.03 88);
+  --tint-clay: oklch(0.3 0.04 45);
+  --tint-stone: oklch(0.3 0.01 100);
+  --tint-ink: var(--pine-200);
+
+  --spotlight: oklch(1 0 0 / 0.07);
+
+  --rim: inset 0 1px 0 oklch(1 0 0 / 0.07);
+  --shadow-card: 0 1px 2px oklch(0.08 0.02 155 / 0.35);
+  --shadow-overlay: 0 2px 4px oklch(0.08 0.02 155 / 0.3), 0 20px 40px -12px oklch(0.06 0.02 155 / 0.55);
+  --shadow-popover: 0 2px 4px oklch(0.08 0.02 155 / 0.3), 0 12px 28px -8px oklch(0.06 0.02 155 / 0.5);
+  --shadow-accent: 0 1px 2px oklch(0.2 0.05 80 / 0.3), 0 6px 16px -6px oklch(0.5 0.12 85 / 0.35);
+  --scrim: oklch(0.05 0.01 155 / 0.6);
+
+  --flyck-studio-hover: var(--neutral-800);
 }

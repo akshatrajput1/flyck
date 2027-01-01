@@ -117,11 +117,11 @@ export default function RiderPage() {
   return (
     <main className="max-w-5xl mx-auto px-3 sm:px-6 py-6 space-y-5">
       <div className="apple-card rounded-[20px] p-5 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--flyck-accent-text)]">
+        <div className="min-w-0">
+          <p className="num-slashed text-xs font-semibold uppercase tracking-wider text-[var(--accent-text-safe)]">
             {profile?.vehicleNumber ?? "—"} • {stompConnected ? "Telemetry live" : "Standby"}
           </p>
-          <h1 className="font-display text-2xl font-bold text-[var(--flyck-text)]">
+          <h1 className="font-display text-2xl font-bold text-[var(--ink-primary)]">
             Rider Console
           </h1>
         </div>
@@ -144,37 +144,37 @@ export default function RiderPage() {
               setBusy(false);
             }
           }}
-          className={`h-10 px-5 rounded-full text-xs font-semibold cursor-pointer ${
-            profile?.online ? "apple-btn-primary" : "bg-[var(--flyck-studio)] border apple-hairline text-[var(--flyck-text)]"
+          className={`btn-tactile h-11 shrink-0 whitespace-nowrap rounded-full px-5 text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+            profile?.online ? "apple-btn-primary" : "bg-[var(--surface-3)] border apple-hairline text-[var(--ink-primary)]"
           }`}
         >
           {profile?.online ? "Online" : "Go online"}
         </button>
       </div>
 
-      <div className="grid grid-cols-3 gap-3 tabular-nums">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
         <div className="apple-card rounded-[20px] p-4">
           <div className="text-xs text-[var(--ink-secondary)]">Total payout</div>
-          <div className="text-xl font-bold text-[var(--ink-primary)] mt-1">
-            <AnimatedNumber value={baseEarnings + tipsEarned} decimals={2} prefix="₹" />
+          <div className="num-slashed text-xl font-bold text-[var(--ink-primary)] mt-1">
+            <AnimatedNumber value={baseEarnings + tipsEarned} decimals={2} prefix="₹" className="num-slashed" />
           </div>
         </div>
         <div className="apple-card rounded-[20px] p-4">
           <div className="text-xs text-[var(--ink-secondary)]">Base + surge</div>
-          <div className="text-xl font-bold text-[var(--ink-primary)] mt-1">
-            <AnimatedNumber value={baseEarnings} decimals={2} prefix="₹" />
+          <div className="num-slashed text-xl font-bold text-[var(--ink-primary)] mt-1">
+            <AnimatedNumber value={baseEarnings} decimals={2} prefix="₹" className="num-slashed" />
           </div>
         </div>
         <div className="apple-card rounded-[20px] p-4">
           <div className="text-xs text-[var(--ink-secondary)]">Tips (100%)</div>
-          <div className="text-xl font-bold text-[var(--flyck-accent-text)] mt-1">
-            <AnimatedNumber value={tipsEarned} decimals={2} prefix="₹" />
+          <div className="num-slashed text-xl font-bold text-[var(--accent-text-safe)] mt-1">
+            <AnimatedNumber value={tipsEarned} decimals={2} prefix="₹" className="num-slashed" />
           </div>
         </div>
       </div>
 
       {error && (
-        <div role="alert" className="p-3.5 rounded-[14px] bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)] text-xs font-medium">
+        <div role="alert" className="p-3.5 rounded-[14px] bg-[var(--status-danger-soft)] text-[var(--status-danger)] text-xs font-medium">
           {error}
         </div>
       )}
@@ -192,7 +192,7 @@ export default function RiderPage() {
       />
 
       {deliveries.length === 0 ? (
-        <div className="apple-card rounded-[18px] p-10 text-center text-sm text-[var(--flyck-text-secondary)]">
+        <div className="apple-card rounded-[18px] p-10 text-center text-sm text-[var(--ink-secondary)]">
           No assigned deliveries right now.
         </div>
       ) : (
@@ -209,11 +209,11 @@ export default function RiderPage() {
           return (
             <div key={ord.orderReference} className="apple-card rounded-[20px] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="font-mono font-bold text-[var(--flyck-text)]">
+                <div className="min-w-0">
+                  <div className="num-slashed font-mono font-bold text-[var(--ink-primary)] break-words">
                     {ord.orderReference} • {ord.status.replaceAll("_", " ")}
                   </div>
-                  <div className="text-xs text-[var(--flyck-text-secondary)] mt-0.5 tabular-nums">
+                  <div className="num-slashed text-xs text-[var(--ink-secondary)] mt-0.5 break-words">
                     {ord.deliveryAddress} • {ord.paymentMethod === "COD" ? `Collect ₹${ord.totalAmount}` : "Prepaid"}
                   </div>
                 </div>
@@ -248,7 +248,7 @@ export default function RiderPage() {
                         setBusy(false);
                       }
                     }}
-                    className="h-10 px-5 rounded-full apple-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="btn-tactile h-11 shrink-0 whitespace-nowrap rounded-full apple-btn-primary px-5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <PackageCheck className="w-4 h-4" /> Confirm pickup
                   </button>
@@ -256,13 +256,13 @@ export default function RiderPage() {
 
                 {ord.status === "OUT_FOR_DELIVERY" && (
                   <div className="flex flex-wrap items-center justify-between gap-3 w-full">
-                    <div className="flex items-center gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
                       {proof?.url && <img src={proof.url} alt="Drop proof" className="w-12 h-9 rounded-[6px] object-cover" />}
                       <button
                         type="button"
                         disabled={uploadingProof}
                         onClick={() => { proofTargetRef.current = ord.orderReference; proofInputRef.current?.click(); }}
-                        className="h-9 px-3 rounded-full bg-[var(--flyck-studio)] font-semibold cursor-pointer"
+                        className="btn-tactile h-11 shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-3)] px-4 text-[var(--ink-primary)] font-semibold cursor-pointer disabled:opacity-50"
                       >
                         Upload proof
                       </button>
@@ -280,7 +280,7 @@ export default function RiderPage() {
                           }
                           c.toBlob((b) => { if (b) void handleUploadProof(ord.orderReference, b, `drop-${ord.orderReference}.jpg`, "image/jpeg"); }, "image/jpeg", 0.9);
                         }}
-                        className="h-9 px-3 rounded-full border apple-hairline bg-[var(--flyck-surface)] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        className="btn-tactile h-11 shrink-0 whitespace-nowrap rounded-full border apple-hairline bg-[var(--surface-1)] px-4 text-[var(--ink-primary)] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         {uploadingProof ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
                         Snap
@@ -303,7 +303,7 @@ export default function RiderPage() {
                             setBusy(false);
                           }
                         }}
-                        className="h-9 px-3 rounded-full bg-[var(--flyck-studio)] border apple-hairline text-xs font-semibold cursor-pointer"
+                        className="btn-tactile h-11 shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-3)] border apple-hairline px-4 text-[var(--ink-primary)] text-xs font-semibold cursor-pointer disabled:opacity-50"
                       >
                         Reset OTP
                       </button>
@@ -313,7 +313,8 @@ export default function RiderPage() {
                         placeholder="OTP"
                         value={otpByOrder[ord.orderReference] ?? ""}
                         onChange={(e) => setOtpByOrder({ ...otpByOrder, [ord.orderReference]: e.target.value })}
-                        className="input-field w-24 h-10 px-3 rounded-[10px] font-mono text-sm tracking-widest text-center"
+                        aria-label={`Delivery OTP for ${ord.orderReference}`}
+                        className="input-field w-24 h-11 shrink-0 px-3 rounded-[10px] font-mono num-slashed text-sm tracking-widest text-center"
                       />
                       <button
                         type="button"
@@ -339,7 +340,7 @@ export default function RiderPage() {
                             setBusy(false);
                           }
                         }}
-                        className="h-10 px-4 rounded-full apple-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        className="btn-tactile h-11 shrink-0 whitespace-nowrap rounded-full apple-btn-primary px-5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         <CheckCircle2 className="w-4 h-4" /> Complete
                       </button>
