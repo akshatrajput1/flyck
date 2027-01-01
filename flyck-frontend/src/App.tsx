@@ -21,7 +21,11 @@ const AdminPage = lazy(() => import("./pages/AdminPage"));
 
 const SPLASH_SEEN_KEY = "flyck_splash_seen";
 
+/** Plays once per tab session. Open any URL with `?splash=1` to replay it on demand. */
 function shouldShowSplash(): boolean {
+  if (new URLSearchParams(window.location.search).get("splash") === "1") {
+    return true;
+  }
   try {
     return sessionStorage.getItem(SPLASH_SEEN_KEY) !== "1";
   } catch {

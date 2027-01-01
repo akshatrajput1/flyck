@@ -22,10 +22,22 @@ export function FlyckSplash({
   onComplete,
 }: FlyckSplashProps) {
   const prefersReduced = useReducedMotion();
-  const [resolvedTheme] = useState<"dark" | "light">(
-    () => theme ?? getDocumentTheme(),
+  const [documentTheme, setDocumentTheme] = useState<"dark" | "light">(
+    getDocumentTheme,
   );
-  const isDark = resolvedTheme === "dark";
+  const isDark = (theme ?? documentTheme) === "dark";
+
+  useEffect(() => {
+    if (theme) return;
+    const observer = new MutationObserver(() =>
+      setDocumentTheme(getDocumentTheme()),
+    );
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+    return () => observer.disconnect();
+  }, [theme]);
 
   // Lock colors to match public/theme-init.js exactly
   const bg = isDark ? "#0F1411" : "#F2F7F4";
@@ -52,7 +64,8 @@ export function FlyckSplash({
   }, []);
 
   useEffect(() => {
-    const delayMs = prefersReduced ? 650 : showTagline ? 4600 : 3800;
+    // Reduced motion shows the finished lockup with no animation, so hold it long enough to read.
+    const delayMs = prefersReduced ? 1400 : showTagline ? 4600 : 3800;
     const timer = window.setTimeout(finish, delayMs);
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -73,7 +86,7 @@ export function FlyckSplash({
       onClick={finish}
       initial={{ opacity: 1 }}
       exit={{ opacity: 0, pointerEvents: "none" }}
-      transition={{ duration: prefersReduced ? 0.12 : 0.35, ease: "easeOut" }}
+      transition={{ duration: prefersReduced ? 0.2 : 0.45, ease: "easeOut" }}
       className="fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden select-none"
       style={{ backgroundColor: bg }}
     >
