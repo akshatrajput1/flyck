@@ -200,7 +200,7 @@
   /* Page darkest, card lighter, popup lightest. Each raised tier gets a 1px top rim. */
   --surface-0: oklch(0.185 0.01 155);
   --surface-1: oklch(0.225 0.011 155);
-  --surface-2: oklch(0.27 0.012 155);
+  --surface-2: oklch(0.31 0.012 155);
   --surface-3: oklch(0.27 0.012 155);
   --surface-glass-nav: oklch(0.185 0.01 155 / 0.84);
   --surface-glass-sheet: oklch(0.27 0.012 155 / 0.92);

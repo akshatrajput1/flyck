@@ -29,5 +29,5 @@ add_header X-Frame-Options "DENY" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 add_header Permissions-Policy "geolocation=(self), camera=(self), microphone=()" always;
-add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; ${IMG_SRC}; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; media-src 'self' blob:; connect-src 'self' wss: ws: https://router.project-osrm.org https://api.razorpay.com https://lumberjack.razorpay.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'" always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; font-src 'self'; ${IMG_SRC}; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; media-src 'self' blob:; connect-src 'self' wss: ws: https://router.project-osrm.org https://api.razorpay.com https://lumberjack.razorpay.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'" always;
 EOF

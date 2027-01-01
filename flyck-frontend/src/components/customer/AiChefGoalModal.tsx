@@ -220,7 +220,7 @@ export default function AiChefGoalModal({
         {error && (
           <div
             role="alert"
-            className="mt-4 rounded-[12px] bg-[var(--flyck-danger-soft)] p-3 text-xs font-medium text-[var(--flyck-danger)]"
+            className="mt-4 rounded-[12px] bg-[var(--status-danger-soft)] p-3 text-xs font-medium text-[var(--status-danger)]"
           >
             {error}
           </div>
@@ -290,9 +290,9 @@ export default function AiChefGoalModal({
                         return (
                           <div
                             key={m.ingredientName}
-                            className="flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-[12px] bg-[var(--surface-3)] p-3"
+                            className="flex w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-[12px] bg-[var(--surface-3)] p-2.5 sm:gap-3 sm:p-3"
                           >
-                            <label className="flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center gap-3">
+                            <label className="flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center gap-2.5 sm:gap-3">
                               <input
                                 type="checkbox"
                                 checked={!!checkedSkus[m.ingredientName]}
@@ -302,7 +302,7 @@ export default function AiChefGoalModal({
                                 }
                                 className="h-5 w-5 shrink-0 accent-[var(--brand)]"
                               />
-                              <span className="block aspect-square h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-2)] sm:h-14 sm:w-14">
+                              <span className="block aspect-square h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-2)] sm:h-12 sm:w-12 md:h-14 md:w-14">
                                 {active && (
                                   <ProductMedia
                                     imageUrl={active.imageUrl}
@@ -343,7 +343,7 @@ export default function AiChefGoalModal({
                                         [m.ingredientName]: m.sponsoredSwap!,
                                       }))
                                     }
-                                    className="num-slashed inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--surface-2)] px-3 text-xs font-medium cursor-pointer md:min-h-[36px]"
+                                    className="num-slashed inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--surface-2)] px-3 text-xs font-medium cursor-pointer"
                                   >
                                     <ArrowLeftRight className="h-3.5 w-3.5" /> Swap ₹{m.sponsoredSwap.sellingPrice}
                                   </Pressable>
@@ -383,21 +383,21 @@ export default function AiChefGoalModal({
               {goalResult && (
                 <div className="space-y-4">
                   <dl className="grid min-w-0 grid-cols-3 gap-2 [&>div]:min-w-0">
-                    <div className="rounded-[12px] bg-[var(--surface-3)] p-3">
+                    <div className="min-w-0 rounded-[12px] bg-[var(--surface-3)] p-2.5 sm:p-3">
                       <dt className="text-xs text-[var(--ink-secondary)]">Protein a day</dt>
-                      <dd className="num-slashed text-base font-bold">
+                      <dd className="num-slashed text-sm font-bold sm:text-base">
                         <CountUp value={goalResult.dailyProteinAchievedGrams} />g
                       </dd>
                     </div>
-                    <div className="rounded-[12px] bg-[var(--surface-3)] p-3">
+                    <div className="min-w-0 rounded-[12px] bg-[var(--surface-3)] p-2.5 sm:p-3">
                       <dt className="text-xs text-[var(--ink-secondary)]">Total</dt>
-                      <dd className="num-slashed text-base font-bold">
+                      <dd className="num-slashed text-sm font-bold sm:text-base">
                         <CountUp value={goalResult.totalCostInr} kind="inr" />
                       </dd>
                     </div>
-                    <div className="rounded-[12px] bg-[var(--surface-3)] p-3">
+                    <div className="min-w-0 rounded-[12px] bg-[var(--surface-3)] p-2.5 sm:p-3">
                       <dt className="text-xs text-[var(--ink-secondary)]">Budget left</dt>
-                      <dd className="num-slashed text-base font-bold text-[var(--flyck-accent-text)]">
+                      <dd className="num-slashed text-sm font-bold text-[var(--accent-text-safe)] sm:text-base">
                         <CountUp value={goalResult.remainingBudgetInr} kind="inr" />
                       </dd>
                     </div>
@@ -407,9 +407,9 @@ export default function AiChefGoalModal({
                     {goalResult.selectedItems.map((i) => (
                       <li
                         key={i.sku}
-                        className="flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-[12px] bg-[var(--surface-3)] p-3"
+                        className="flex w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-[12px] bg-[var(--surface-3)] p-2.5 sm:gap-3 sm:p-3"
                       >
-                        <span className="block aspect-square h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-2)] sm:h-14 sm:w-14">
+                        <span className="block aspect-square h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-2)] sm:h-12 sm:w-12 md:h-14 md:w-14">
                           <ProductMedia
                             imageUrl={i.imageUrl}
                             alt=""

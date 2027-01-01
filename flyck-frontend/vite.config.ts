@@ -55,4 +55,31 @@ export default defineConfig({
   server: {
     allowedHosts: [".vercel.run", ".v0.build"],
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Keep large vendors in their own long-lived chunks instead of the entry bundle.
+        // Each group is only emitted when its modules are actually reachable.
+        codeSplitting: {
+          groups: [
+            {
+              name: "react-vendor",
+              test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: "motion-vendor",
+              test: /node_modules[\\/](motion|framer-motion|motion-dom|motion-utils)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "leaflet-vendor",
+              test: /node_modules[\\/](leaflet|react-leaflet|@react-leaflet)[\\/]/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
+  },
 });

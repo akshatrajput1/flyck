@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import "leaflet/dist/leaflet.css";
 import { MapContainer, Marker, Polygon, TileLayer, useMapEvents } from "react-leaflet";
 import L from "leaflet";
 import { X, MapPin } from "lucide-react";

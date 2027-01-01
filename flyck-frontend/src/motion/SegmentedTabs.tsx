@@ -15,6 +15,8 @@ interface SegmentedTabsProps {
   label: string;
   /** Stretch the group and give every tab an equal share. */
   fullWidth?: boolean;
+  /** Prefix for tab/panel ids so panels can reference the tabs with aria-labelledby. */
+  idPrefix?: string;
   className?: string;
 }
 
@@ -22,7 +24,7 @@ interface SegmentedTabsProps {
  * Pill-shaped tabs with one highlight that slides between them on the snap spring.
  * Arrow keys, Home and End move the selection.
  */
-export default function SegmentedTabs({ tabs, value, onChange, label, fullWidth = false, className = "" }: SegmentedTabsProps) {
+export default function SegmentedTabs({ tabs, value, onChange, label, fullWidth = false, idPrefix, className = "" }: SegmentedTabsProps) {
   const uid = useId();
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -51,12 +53,14 @@ export default function SegmentedTabs({ tabs, value, onChange, label, fullWidth 
         return (
           <button
             key={tab.id}
+            id={idPrefix ? `${idPrefix}-tab-${tab.id}` : undefined}
+            aria-controls={idPrefix ? `${idPrefix}-panel-${tab.id}` : undefined}
             type="button"
             role="tab"
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(tab.id)}
-            className={`relative h-10 cursor-pointer rounded-full px-4 ${fullWidth ? "flex-1" : ""} text-[13px] font-semibold whitespace-nowrap transition-colors ${
+            className={`relative h-11 cursor-pointer rounded-full px-4 ${fullWidth ? "flex-1" : "shrink-0"} text-[13px] font-semibold whitespace-nowrap transition-colors ${
               active ? "text-[var(--ink-primary)]" : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
             }`}
           >
