@@ -1,7 +1,6 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   X,
-  CheckCircle2,
   Camera,
   Video,
   ShieldAlert,
@@ -29,6 +28,8 @@ import {
 } from "../api/client";
 import { uploadMediaViaPresignedPut } from "../api/media";
 import { useToast } from "./Toast";
+import { GenieDialog } from "../motion";
+import CheckmarkDraw from "./ui/CheckmarkDraw";
 import type {
   Order,
   SupportCancelConfirmCard,
@@ -984,18 +985,14 @@ export default function SupportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex justify-end bg-black/40">
-      <div
-        className="absolute inset-0"
-        onClick={closeAll}
-        aria-hidden="true"
-      />
-      <aside
-        role="dialog"
-        aria-label="Flyck Support"
-        className="relative h-full w-full sm:max-w-[430px] apple-sheet-glass border-l border-[var(--flyck-border)] flex flex-col animate-apple-sheet"
-      >
-        <div className="p-4 border-b border-[var(--flyck-border)] flex items-center justify-between gap-2">
+    <GenieDialog
+      open
+      onClose={closeAll}
+      label="Flyck Support"
+      className="fixed inset-x-0 bottom-0 md:static md:mx-auto md:w-[min(30rem,calc(100vw-2rem))]"
+    >
+      <div className="flex h-[90dvh] flex-col overflow-hidden rounded-t-[24px] bg-[var(--surface-1)] pb-[env(safe-area-inset-bottom)] text-[var(--ink-primary)] shadow-[0_-1px_0_var(--border-subtle)] md:h-[min(44rem,88dvh)] md:rounded-[24px]">
+        <div className="flex items-center justify-between gap-2 bg-[var(--surface-2)] p-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-9 h-9 rounded-full bg-[var(--flyck-accent-soft)] text-[var(--flyck-accent-text)] flex items-center justify-center shrink-0">
               <LifeBuoy className="w-4 h-4" />
@@ -1004,12 +1001,12 @@ export default function SupportModal({
               <h3 className="font-display text-base font-bold text-[var(--flyck-text)] truncate">
                 Flyck Support
               </h3>
-              <p className="text-[11px] text-[var(--flyck-text-secondary)] truncate tabular-nums">
+              <p className="num-slashed text-xs text-[var(--flyck-text-secondary)] truncate">
                 {claimMode
-                  ? `${claimOrder?.orderReference ?? ""} • Live photo verification`
+                  ? `${claimOrder?.orderReference ?? ""} • Photo claim`
                   : contextRef
-                    ? `${contextRef} • grounded AI support`
-                    : "Grounded AI support • 24/7"}
+                    ? `Order ${contextRef}`
+                    : "Help with your orders, any time"}
               </p>
             </div>
           </div>
@@ -1022,7 +1019,7 @@ export default function SupportModal({
                   setClaimMode(false);
                   setSubmittedTicket(null);
                 }}
-                className="h-8 px-3 rounded-full bg-[var(--flyck-studio)] text-[11px] font-semibold text-[var(--flyck-text)] cursor-pointer"
+                className="min-h-[44px] px-4 rounded-full bg-[var(--surface-3)] text-xs font-semibold text-[var(--flyck-text)] cursor-pointer whitespace-nowrap"
               >
                 Back to chat
               </button>
@@ -1031,7 +1028,7 @@ export default function SupportModal({
                 <button
                   type="button"
                   onClick={() => openClaimFor(deliveredOrder.orderReference)}
-                  className="h-8 px-3 rounded-full bg-[var(--flyck-studio)] text-[11px] font-semibold text-[var(--flyck-text)] inline-flex items-center gap-1 cursor-pointer"
+                  className="min-h-[44px] px-4 rounded-full bg-[var(--surface-3)] text-xs font-semibold text-[var(--flyck-text)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Camera className="w-3 h-3" /> Photo claim
                 </button>
@@ -1041,7 +1038,7 @@ export default function SupportModal({
               type="button"
               aria-label="Close support"
               onClick={closeAll}
-              className="w-9 h-9 rounded-full bg-[var(--flyck-studio)] flex items-center justify-center cursor-pointer"
+              className="w-11 h-11 rounded-full bg-[var(--surface-3)] flex items-center justify-center cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1168,12 +1165,8 @@ export default function SupportModal({
                     disabled={submitting}
                     className="btn-tactile w-full h-11 rounded-full apple-btn-primary font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
-                    {submitting ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="w-4 h-4" />
-                    )}
-                    {submitting ? "Verifying..." : "Submit claim"}
+                    {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {submitting ? "Checking your photo..." : "Submit claim"}
                   </button>
                 </form>
               ) : (
@@ -1183,12 +1176,15 @@ export default function SupportModal({
               )
             ) : (
               <div className="space-y-4 text-xs">
-                <div className="p-4 rounded-[14px] bg-[var(--flyck-studio)] space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-[var(--flyck-text)]">
+                <div className="p-4 rounded-[14px] bg-[var(--surface-3)] space-y-2.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-[var(--flyck-accent-text)]">
+                    <CheckmarkDraw size={20} ariaLabel="Claim received" /> Claim received
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="num-slashed font-bold text-[var(--flyck-text)]">
                       {submittedTicket.ticketRef}
                     </span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-[var(--flyck-accent-text)] tabular-nums">
+                    <span className="num-slashed inline-flex items-center gap-1 font-semibold text-[var(--flyck-accent-text)]">
                       {submittedTicket.riskTier === "LOW" ? (
                         <ShieldCheck className="w-3.5 h-3.5" />
                       ) : (
@@ -1357,7 +1353,7 @@ export default function SupportModal({
               )}
             </div>
 
-            <div className="border-t border-[var(--flyck-border)] p-3 space-y-2">
+            <div className="bg-[var(--surface-2)] p-3 space-y-2">
               <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
                 {QUICK_PROMPTS.map((prompt) => (
                   <button
@@ -1443,7 +1439,7 @@ export default function SupportModal({
             </div>
           </>
         )}
-      </aside>
-    </div>
+      </div>
+    </GenieDialog>
   );
 }

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import {
+  Sprout,
   ShoppingBag,
   PackageCheck,
   Bike,
@@ -13,7 +14,8 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { apiFetch, getErrorMessage } from "../api/client";
 import type { UserRole } from "../types/flyck";
-import SlidingTabs from "../components/ui/SlidingTabs";
+import { Pressable, SegmentedTabs } from "../motion";
+import { opticalLogoSize } from "../lib/logo";
 import CheckmarkDraw from "../components/ui/CheckmarkDraw";
 import MorphIcon from "../components/ui/MorphIcon";
 import Footer from "../components/Footer";
@@ -25,6 +27,8 @@ interface DemoAccount {
   email: string;
   icon: LucideIcon;
 }
+
+const BRAND_MARK = opticalLogoSize(1, 32 * 32);
 
 const DEMO_ENABLED = import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE !== "false";
 
@@ -228,101 +232,105 @@ export default function AuthPage() {
 
   const isBusy = activeEmail !== null || submitting;
 
+  const formTitle = isRegister
+    ? "Create an account"
+    : isForgot
+      ? "Forgot your password?"
+      : isReset
+        ? "Choose a new password"
+        : "Welcome back";
+
   return (
     <div className="min-h-[calc(100dvh-56px)] flex flex-col">
-      <main className="flex-1 flex items-center justify-center px-4 py-8">
-      <div className="w-full max-w-4xl grid md:grid-cols-2 gap-6 items-stretch">
-        {/* Left: Calm Editorial Role Launch */}
-        <section className="apple-card rounded-[24px] p-6 sm:p-8 flex flex-col justify-between gap-6">
-          <div className="space-y-3">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-bold uppercase tracking-wider">
-              Flyck
-            </div>
-            <h1 className="font-display text-3xl sm:text-4xl font-bold text-[var(--ink-primary)]">
-              Everyday essentials, delivered in a flick.
-            </h1>
-            <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
-              Sign in to browse the live catalog or switch between operational portals.
-            </p>
-          </div>
-
-          {DEMO_ENABLED && (
-            <div className="space-y-2">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
-                Demo Accounts (Local Dev Only)
-              </div>
-              <div className="grid grid-cols-1 gap-2">
-                {DEMO_ACCOUNTS.map((acc) => {
-                  const Icon = acc.icon;
-                  const loading = activeEmail === acc.email;
-                  return (
-                    <button
-                      key={acc.email}
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => void handleQuickLogin(acc.email)}
-                      className="btn-tactile flex items-center justify-between px-4 py-3 rounded-[12px] bg-[var(--surface-3)] hover:bg-[var(--flyck-studio-hover)] text-left cursor-pointer disabled:opacity-60"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <Icon className="w-4 h-4 text-[var(--ink-primary)] shrink-0" />
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-[var(--ink-primary)]">
-                            {acc.label}
-                          </div>
-                          <div className="text-xs text-[var(--ink-secondary)] truncate">
-                            {acc.subtitle} • {acc.email}
-                          </div>
-                        </div>
-                      </div>
-                      {loading ? (
-                        <Loader2 className="w-4 h-4 animate-spin text-[var(--ink-primary)] shrink-0" />
-                      ) : (
-                        <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* Right: Sliding Sign-In / Sign-Up Form with Live Validation */}
-        <section className="apple-card rounded-[24px] p-6 sm:p-8 flex flex-col justify-center gap-6 overflow-hidden">
-          <div className="space-y-4">
-            {(isSignIn || isRegister) && (
-              <SlidingTabs<AuthMode>
-                ariaLabel="Authentication mode"
-                activeId={mode}
-                onChange={handleModeChange}
-                fullWidth={true}
-                items={[
-                  { id: "SIGN_IN", label: "Sign in" },
-                  { id: "SIGN_UP", label: "Create account" },
-                ]}
-              />
-            )}
-            <div className="space-y-1">
-              <h2 className="font-display text-2xl font-bold text-[var(--ink-primary)]">
-                {isRegister
-                  ? "Create an account"
-                  : isForgot
-                    ? "Forgot your password?"
-                    : isReset
-                      ? "Choose a new password"
-                      : "Welcome back"}
-              </h2>
-              <p className="text-sm text-[var(--ink-secondary)]">
-                {isRegister
-                  ? "Shop from your nearest dark store."
-                  : isForgot
-                    ? "Enter your account email and we will send reset instructions if it exists."
-                    : isReset
-                      ? "Your reset link is single use and expires in 30 minutes."
-                      : "Use your email or phone number to continue."}
+      <main className="flex-1 flex items-start md:items-center justify-center px-4 pt-4 pb-2 md:py-8">
+        <h1 className="sr-only md:hidden">Flyck sign in</h1>
+        <div className="w-full max-w-4xl grid md:grid-cols-2 gap-6 items-stretch">
+          {/* Left (md+): brand and demo accounts. On phones the navbar Roles button owns account switching. */}
+          <section className="apple-card rounded-[24px] p-8 hidden md:flex flex-col justify-between gap-6">
+            <div className="space-y-4">
+              <span
+                aria-hidden="true"
+                className="inline-flex items-center justify-center rounded-[10px] bg-[var(--brand-soft)] text-[var(--brand-ink)]"
+                style={{ width: BRAND_MARK.width, height: BRAND_MARK.height }}
+              >
+                <Sprout className="w-5 h-5" strokeWidth={2} />
+              </span>
+              <h1 className="font-display text-4xl font-bold text-balance text-[var(--ink-primary)]">
+                Everyday essentials, delivered in a flick.
+              </h1>
+              <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
+                Sign in to browse the live catalog or switch between operational portals.
               </p>
             </div>
-          </div>
+
+            {DEMO_ENABLED && (
+              <div className="space-y-2">
+                <h2 className="text-sm font-semibold text-[var(--ink-secondary)]">
+                  Demo accounts, local only
+                </h2>
+                <div className="grid grid-cols-1 gap-2">
+                  {DEMO_ACCOUNTS.map((acc) => {
+                    const Icon = acc.icon;
+                    const loading = activeEmail === acc.email;
+                    return (
+                      <Pressable
+                        key={acc.email}
+                        disabled={isBusy}
+                        onClick={() => void handleQuickLogin(acc.email)}
+                        className="flex w-full min-h-[56px] items-center gap-3 px-4 py-3 rounded-[12px] bg-[var(--surface-3)] hover:bg-[var(--flyck-studio-hover)] text-left cursor-pointer disabled:opacity-60"
+                      >
+                        <Icon className="w-4 h-4 text-[var(--ink-primary)] shrink-0" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-[var(--ink-primary)]">
+                            {acc.label}
+                          </span>
+                          <span className="block truncate text-xs text-[var(--ink-secondary)]">
+                            {acc.subtitle} • {acc.email}
+                          </span>
+                        </span>
+                        {loading ? (
+                          <Loader2 className="w-4 h-4 animate-spin text-[var(--ink-primary)] shrink-0" />
+                        ) : (
+                          <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Right: sign-in / sign-up form with live validation */}
+          <section className="apple-card rounded-[24px] p-5 sm:p-8 flex flex-col justify-center gap-5 overflow-hidden">
+            <div className="space-y-4">
+              {(isSignIn || isRegister) && (
+                <SegmentedTabs
+                  label="Authentication mode"
+                  value={mode}
+                  onChange={(id) => handleModeChange(id as AuthMode)}
+                  fullWidth
+                  tabs={[
+                    { id: "SIGN_IN", label: "Sign in" },
+                    { id: "SIGN_UP", label: "Create account" },
+                  ]}
+                />
+              )}
+              <div className="space-y-1">
+                <h2 className="font-display text-2xl font-bold text-[var(--ink-primary)]">
+                  {formTitle}
+                </h2>
+                <p className="text-sm text-[var(--ink-secondary)]">
+                  {isRegister
+                    ? "Shop from your nearest dark store."
+                    : isForgot
+                      ? "Enter your account email and we will send reset instructions if it exists."
+                      : isReset
+                        ? "Your reset link is single use and expires in 30 minutes."
+                        : "Use your email or phone number to continue."}
+                </p>
+              </div>
+            </div>
 
           {error && (
             <div
@@ -409,7 +417,7 @@ export default function AuthPage() {
 
             {!isForgot && !isReset && (
               <div>
-                <div className="flex items-center justify-between mb-1">
+                <div className="flex items-baseline justify-between mb-1">
                   <label
                     htmlFor="auth-password"
                     className="block text-xs font-medium text-[var(--ink-secondary)]"
@@ -420,7 +428,7 @@ export default function AuthPage() {
                     <button
                       type="button"
                       onClick={() => handleModeChange("FORGOT")}
-                      className="text-[11px] font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
+                      className="-my-2 -mr-2 px-2 py-2 text-xs font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
                     >
                       Forgot password?
                     </button>
@@ -434,13 +442,13 @@ export default function AuthPage() {
                     minLength={isRegister ? 8 : 1}
                     value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    className="input-field w-full h-11 pl-3 pr-11 rounded-[12px] text-sm"
+                    className="input-field w-full h-11 pl-3 pr-12 rounded-[12px] text-sm"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="btn-tactile absolute right-1 top-1 w-9 h-9 rounded-[8px] flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                    className="btn-tactile absolute inset-y-0 right-0 w-11 flex items-center justify-center rounded-[12px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
                   >
                     <MorphIcon
                       active={showPassword}
@@ -471,13 +479,13 @@ export default function AuthPage() {
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="At least 8 characters"
-                      className="input-field w-full h-11 pl-3 pr-11 rounded-[12px] text-sm"
+                      className="input-field w-full h-11 pl-3 pr-12 rounded-[12px] text-sm"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? "Hide password" : "Show password"}
-                      className="btn-tactile absolute right-1 top-1 w-9 h-9 rounded-[8px] flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                      className="btn-tactile absolute inset-y-0 right-0 w-11 flex items-center justify-center rounded-[12px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
                     >
                       <MorphIcon
                         active={showPassword}
@@ -556,10 +564,10 @@ export default function AuthPage() {
               </>
             )}
 
-            <button
+            <Pressable
               type="submit"
               disabled={isBusy}
-              className="w-full h-11 rounded-full apple-btn-primary text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              className="w-full h-12 rounded-full apple-btn-primary text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               {submitting
@@ -571,13 +579,13 @@ export default function AuthPage() {
                     : isRegister
                       ? "Create account"
                       : "Continue"}
-            </button>
+            </Pressable>
 
             {(isForgot || isReset) && (
               <button
                 type="button"
                 onClick={() => handleModeChange("SIGN_IN")}
-                className="w-full h-10 rounded-full bg-[var(--surface-3)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center cursor-pointer"
+                className="w-full min-h-[44px] rounded-full bg-[var(--surface-3)] text-[13px] font-semibold text-[var(--ink-primary)] flex items-center justify-center cursor-pointer"
               >
                 Back to sign in
               </button>

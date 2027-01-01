@@ -13,9 +13,9 @@ import MorphIcon from "../components/ui/MorphIcon";
 import ElasticScrollContainer from "../components/ui/ElasticScrollContainer";
 import { useFlipList } from "../components/ui/useFlipList";
 import { AnimatePresence, motion } from "motion/react";
-import { CountUp, Pressable, ShelfCarousel, dur, ease, spring } from "../motion";
+import { Collapse, CountUp, Pressable, ShelfCarousel, dur, ease, spring } from "../motion";
 import { formatINR } from "../lib/format";
-import { tintClassFor } from "../components/catalog/categoryVisuals";
+import { iconFor, tintClassFor } from "../components/catalog/categoryVisuals";
 
 const SupportModal = lazy(() => import("../components/SupportModal"));
 const DeliveryPinPickerModal = lazy(
@@ -52,6 +52,7 @@ import {
   Briefcase,
   Tag,
   Download,
+  ChevronDown,
 } from "lucide-react";
 import {
   apiFetch,
@@ -98,11 +99,21 @@ const PROGRESS_STEPS: {
   label: string;
   statuses: OrderStatus[];
 }[] = [
-  { key: "PLACED", label: "Confirmed", statuses: ["PAYMENT_PENDING", "PLACED"] },
+  { key: "PLACED", label: "Placed", statuses: ["PAYMENT_PENDING", "PLACED"] },
   { key: "PICKING", label: "Packing", statuses: ["PICKING", "PACKED"] },
   { key: "DELIVERY", label: "On the way", statuses: ["OUT_FOR_DELIVERY"] },
   { key: "DONE", label: "Delivered", statuses: ["DELIVERED"] },
 ];
+
+const ORDER_STATUS_COPY: Partial<Record<OrderStatus, string>> = {
+  PAYMENT_PENDING: "Waiting for payment",
+  PLACED: "Order placed",
+  PICKING: "Being packed",
+  PACKED: "Packed, waiting for a rider",
+  OUT_FOR_DELIVERY: "On the way",
+  DELIVERED: "Delivered",
+  CANCELLED: "Cancelled",
+};
 
 const TIP_OPTIONS = [0, 10, 20, 30, 50];
 
@@ -171,6 +182,7 @@ export default function CustomerPage({
   const [orders, setOrders] = useState<Order[]>([]);
   const [liveRiderPing, setLiveRiderPing] = useState<RiderLocationEvent | null>(null);
   const [copiedOtp, setCopiedOtp] = useState(false);
+  const [expandedOrderRef, setExpandedOrderRef] = useState<string | null>(null);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
@@ -837,7 +849,7 @@ export default function CustomerPage({
   }, [activeOrder, coords]);
 
   return (
-    <div className="min-h-[100dvh] pb-28 md:pb-12">
+    <div className="min-h-[100dvh] pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-12">
       <Navbar
         onOpenCockpit={onOpenCockpit}
         onOpenSearch={() => setSearchOpen(true)}
@@ -878,9 +890,9 @@ export default function CustomerPage({
       {view.kind === "HOME" && (
         <main className="max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-8 sm:space-y-10">
           {/* Calm Apple Editorial Hero */}
-          <section className="apple-card rounded-[24px] p-6 sm:p-10 bg-[var(--flyck-studio)] flex flex-col md:flex-row md:items-end justify-between gap-6">
+          <section className="apple-card rounded-[24px] p-5 sm:p-10 bg-[var(--flyck-studio)] flex flex-col md:flex-row md:items-end justify-between gap-5 sm:gap-6">
             <div className="max-w-xl space-y-3">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--flyck-accent-text)] tabular-nums">
+              <div className="num-slashed inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--flyck-accent-text)]">
                 <MapPin className="w-3.5 h-3.5" />
                 {isInitialLoading
                   ? "Checking nearest dark store..."
@@ -888,11 +900,11 @@ export default function CustomerPage({
                     ? `${storeInfo.estimatedDeliveryMinutes} min delivery • ${storeInfo.store.name}`
                     : "Outside delivery zone"}
               </div>
-              <h1 className="font-display text-3xl sm:text-5xl font-bold text-[var(--flyck-text)]">
+              <h1 className="font-display text-[28px] leading-tight sm:text-5xl font-bold text-balance text-[var(--flyck-text)]">
                 Fresh essentials. At your door in minutes.
               </h1>
               <p className="text-sm sm:text-base text-[var(--flyck-text-secondary)]">
-                Upfront tax-inclusive prices, batch freshness tags, and live road-snapped tracking.
+                Upfront prices, fresh-pack dates, and live order tracking.
               </p>
             </div>
 
@@ -902,7 +914,7 @@ export default function CustomerPage({
                 onClick={() =>
                   setView({ kind: "BROWSE", categorySlug: "ALL" })
                 }
-                className="btn-tactile min-h-[44px] px-5 rounded-full apple-btn-primary text-sm font-semibold cursor-pointer"
+                className="btn-tactile min-h-[44px] px-5 rounded-full apple-btn-primary text-sm font-semibold cursor-pointer whitespace-nowrap"
               >
                 Shop essentials
               </button>
@@ -927,7 +939,7 @@ export default function CustomerPage({
                 <div className="text-xs font-semibold text-[var(--flyck-accent-text)]">
                   Active order • {activeOrder.status.replaceAll("_", " ")}
                 </div>
-                <div className="text-sm font-semibold text-[var(--flyck-text)] tabular-nums truncate">
+                <div className="text-sm font-semibold text-[var(--flyck-text)] num-slashed truncate">
                   {activeOrder.orderReference} • ₹{activeOrder.totalAmount}
                 </div>
               </div>
@@ -960,42 +972,43 @@ export default function CustomerPage({
                   <h2 className="font-display text-xl sm:text-2xl font-bold text-[var(--flyck-text)]">
                     Shop by department
                   </h2>
-                  <p className="text-xs text-[var(--flyck-text-secondary)] tabular-nums">
+                  <p className="num-slashed mt-1.5 text-xs text-[var(--flyck-text-secondary)]">
                     {departments.length} departments across {departments.reduce((s, d) => s + d.skuCount, 0).toLocaleString()} SKUs
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setView({ kind: "BROWSE", categorySlug: "ALL" })}
-                  className="text-xs font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
+                  className="-my-2 px-2 py-2 text-xs font-semibold text-[var(--flyck-accent-text)] cursor-pointer whitespace-nowrap"
                 >
-                  Browse all →
+                  Browse all
                 </button>
               </div>
 
-              <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-10 gap-2.5 sm:gap-3">
-                {departments.slice(0, 20).map((dept) => (
-                  <button
-                    key={dept.slug}
-                    type="button"
-                    onClick={() =>
-                      setView({ kind: "BROWSE", categorySlug: dept.slug })
-                    }
-                    className="btn-tactile flex flex-col items-center gap-1.5 text-center cursor-pointer group"
-                  >
-                    <div className={`apple-studio-well w-full aspect-square p-2 overflow-hidden flex items-center justify-center group-hover:brightness-[0.97] transition ${tintClassFor(dept.slug)}`}>
-                      <img
-                        src={dept.imageUrl}
-                        alt={dept.name}
-                        loading="lazy"
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
-                    <span className="text-[11px] font-medium leading-tight text-[var(--flyck-text)] line-clamp-2">
-                      {dept.name.split("&")[0].trim()}
-                    </span>
-                  </button>
-                ))}
+              <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-10 items-start gap-x-2 gap-y-4 sm:gap-x-3">
+                {departments.slice(0, 20).map((dept) => {
+                  const DeptIcon = iconFor(dept.slug, dept.name);
+                  return (
+                    <button
+                      key={dept.slug}
+                      type="button"
+                      onClick={() =>
+                        setView({ kind: "BROWSE", categorySlug: dept.slug })
+                      }
+                      className="btn-tactile flex min-w-0 flex-col items-center gap-2 text-center cursor-pointer group"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`mx-auto flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-full text-[var(--tint-ink)] transition group-hover:brightness-[0.97] ${tintClassFor(dept.slug)}`}
+                      >
+                        <DeptIcon className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={1.75} />
+                      </span>
+                      <span className="flex min-h-[2rem] items-center justify-center text-xs font-medium leading-tight text-[var(--flyck-text)] text-balance line-clamp-2">
+                        {dept.name.split("&")[0].trim()}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -1211,31 +1224,31 @@ export default function CustomerPage({
             navDirection === "forward" ? "animate-slide-forward" : "animate-slide-backward"
           }`}
         >
-          <div className="flex items-center justify-between">
-            <h1 className="font-display text-2xl font-bold text-[var(--flyck-text)]">
-              Orders & Live Tracking
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="font-display text-2xl font-bold text-[var(--flyck-text)] text-balance">
+              Your orders
             </h1>
-            <button
-              type="button"
+            <Pressable
               onClick={() => setView({ kind: "HOME" })}
-              className="text-xs font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
+              className="min-h-[44px] shrink-0 whitespace-nowrap rounded-full px-3 text-sm font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
             >
               Back to shopping
-            </button>
+            </Pressable>
           </div>
 
           {activeOrder && (
-            <section className="apple-card rounded-[20px] p-5 space-y-4">
+            <section className="rounded-[20px] bg-[var(--surface-2)] p-4 sm:p-5 space-y-4 shadow-[inset_0_1px_0_var(--border-subtle)]">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <div className="text-xs font-semibold text-[var(--flyck-accent-text)]">
-                    Live Order • {activeOrder.status.replaceAll("_", " ")}
+                  <div className="text-sm font-semibold text-[var(--flyck-accent-text)]">
+                    {ORDER_STATUS_COPY[activeOrder.status] ?? activeOrder.status.replaceAll("_", " ").toLowerCase()}
                   </div>
-                  <h2 className="font-display text-xl font-bold text-[var(--flyck-text)] tabular-nums">
+                  <h2 className="num-slashed font-display text-xl font-bold text-[var(--flyck-text)]">
                     {activeOrder.orderReference}
                   </h2>
-                  <p className="text-xs text-[var(--flyck-text-secondary)] mt-1 tabular-nums">
-                    {activeOrder.items.length} item(s) • ₹{activeOrder.totalAmount}
+                  <p className="num-slashed text-sm text-[var(--flyck-text-secondary)] mt-1">
+                    {activeOrder.items.length} {activeOrder.items.length === 1 ? "item" : "items"} •{" "}
+                    <CountUp value={Number(activeOrder.totalAmount)} kind="inr" />
                   </p>
                 </div>
 
@@ -1251,28 +1264,28 @@ export default function CustomerPage({
                       onConfirm={() =>
                         void handleCancelOrder(activeOrder.orderReference)
                       }
-                      className="h-9 px-3"
+                      className="min-h-[44px] px-4"
                     />
                   )}
-                  <button
-                    type="button"
+                  <Pressable
                     onClick={() => {
                       void navigator.clipboard?.writeText(activeOrder.deliveryOtp);
                       setCopiedOtp(true);
                       showToast("OTP copied", "info");
                       window.setTimeout(() => setCopiedOtp(false), 1600);
                     }}
-                    className="btn-tactile h-9 px-4 rounded-full bg-[var(--surface-3)] border border-[var(--border-subtle)] inline-flex items-center gap-2 text-xs font-mono font-bold text-[var(--ink-primary)] cursor-pointer tabular-nums"
+                    aria-label={`Delivery code ${activeOrder.deliveryOtp}, tap to copy`}
+                    className="num-slashed min-h-[44px] px-4 rounded-full bg-[var(--surface-3)] inline-flex items-center gap-2 text-sm font-bold text-[var(--ink-primary)] cursor-pointer"
                   >
                     <KeyRound className="w-3.5 h-3.5 text-[var(--ink-primary)]" />
-                    OTP {activeOrder.deliveryOtp}
+                    Delivery code {activeOrder.deliveryOtp}
                     <MorphIcon
                       active={copiedOtp}
-                      size={12}
-                      iconA={<Copy className="w-3 h-3 text-[var(--ink-muted)]" />}
-                      iconB={<Check className="w-3 h-3 text-[var(--status-success)]" />}
+                      size={14}
+                      iconA={<Copy className="w-3.5 h-3.5 text-[var(--ink-muted)]" />}
+                      iconB={<Check className="w-3.5 h-3.5 text-[var(--status-success)]" />}
                     />
-                  </button>
+                  </Pressable>
                 </div>
               </div>
 
@@ -1286,7 +1299,7 @@ export default function CustomerPage({
                 demoPaymentsEnabled === true && (
                 <div className="p-3.5 rounded-[14px] bg-[var(--flyck-warn-soft)] flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-[var(--flyck-warn)]">
-                    Demo payment webhook (5-minute stock hold active)
+                    Demo payment: your items are held for 5 minutes
                   </span>
                   <div className="flex gap-2">
                     <button
@@ -1298,9 +1311,9 @@ export default function CustomerPage({
                           "SUCCESS",
                         )
                       }
-                      className="h-8 px-3.5 rounded-full apple-btn-primary text-xs font-semibold cursor-pointer"
+                      className="min-h-[44px] px-4 rounded-full apple-btn-primary text-sm font-semibold cursor-pointer"
                     >
-                      Pay Success
+                      Pay now
                     </button>
                     <button
                       type="button"
@@ -1311,9 +1324,9 @@ export default function CustomerPage({
                           "FAILED",
                         )
                       }
-                      className="h-8 px-3 rounded-full bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)] text-xs font-semibold cursor-pointer"
+                      className="min-h-[44px] px-4 rounded-full bg-[var(--flyck-danger-soft)] text-[var(--flyck-danger)] text-sm font-semibold cursor-pointer"
                     >
-                      Simulate Fail
+                      Fail payment
                     </button>
                   </div>
                 </div>
@@ -1335,110 +1348,143 @@ export default function CustomerPage({
           )}
 
           {orders.length === 0 ? (
-            <div className="apple-card rounded-[18px] p-10 text-center text-sm text-[var(--flyck-text-secondary)]">
-              No orders yet. Add essentials to your basket to place your first order.
+            <div className="rounded-[18px] bg-[var(--surface-2)] p-10 text-center text-sm text-[var(--flyck-text-secondary)]">
+              No orders yet. Add a few essentials to your bag to place your first order.
             </div>
           ) : (
             <div className="space-y-3">
-              {orders.map((o) => (
-                <div
-                  key={o.orderReference}
-                  className="apple-card rounded-[16px] p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
-                >
-                  <div className="space-y-1 tabular-nums">
-                    <div className="font-semibold text-sm text-[var(--flyck-text)]">
-                      {o.orderReference}{" "}
-                      <span className="text-xs font-medium text-[var(--flyck-text-secondary)]">
-                        • {o.status}
-                      </span>
+              <h2 className="text-sm font-semibold text-[var(--flyck-text-secondary)]">Order history</h2>
+              {orders.map((o) => {
+                const expanded = expandedOrderRef === o.orderReference;
+                return (
+                  <div
+                    key={o.orderReference}
+                    className="rounded-[16px] bg-[var(--surface-2)] p-4 space-y-3 text-sm"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="num-slashed font-semibold text-[var(--flyck-text)]">
+                          {o.orderReference}
+                        </div>
+                        <div className="text-xs text-[var(--flyck-text-secondary)]">
+                          {ORDER_STATUS_COPY[o.status] ?? o.status.replaceAll("_", " ").toLowerCase()}
+                        </div>
+                      </div>
+                      <div className="num-slashed shrink-0 text-base font-bold text-[var(--flyck-text)]">
+                        {formatINR(Number(o.totalAmount))}
+                      </div>
                     </div>
-                    <div className="text-[var(--flyck-text-secondary)]">
-                      ₹{o.totalAmount} • {o.paymentMethod} ({o.paymentStatus})
-                      {Number(o.refundedAmount ?? 0) > 0 && (
-                        <span className="ml-2 text-[var(--flyck-accent-text)] font-semibold">
-                          Refunded ₹{Number(o.refundedAmount).toFixed(2)}
-                        </span>
-                      )}
+
+                    <div className="space-y-1.5 text-xs text-[var(--flyck-text-secondary)]">
+                      <div className="num-slashed">
+                        {o.paymentMethod === "COD" ? "Pay on delivery" : "Paid online"} • {o.paymentStatus.toLowerCase().replaceAll("_", " ")}
+                        {Number(o.refundedAmount ?? 0) > 0 && (
+                          <span className="ml-2 text-[var(--flyck-accent-text)] font-semibold">
+                            Refunded {formatINR(Number(o.refundedAmount))}
+                          </span>
+                        )}
+                      </div>
+                      <PaymentStatusBadge
+                        summary={paymentSummaries[o.orderReference]}
+                        fallbackTxnId={o.paymentTransactionId}
+                      />
                     </div>
-                    <PaymentStatusBadge
-                      summary={paymentSummaries[o.orderReference]}
-                      fallbackTxnId={o.paymentTransactionId}
-                    />
+
                     {(o.status === "PAYMENT_PENDING" || pendingRetryOrderRef === o.orderReference) &&
                       o.paymentMethod === "ONLINE" && (
-                        <div className="flex items-center gap-2 pt-1">
-                          <button
-                            type="button"
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Pressable
                             onClick={() => void launchRazorpayFlow(o.orderReference)}
-                            className="btn-tactile h-7 px-3 rounded-full apple-btn-primary text-[11px] font-semibold cursor-pointer"
+                            className="min-h-[44px] px-5 rounded-full apple-btn-primary text-sm font-semibold cursor-pointer"
                           >
                             Retry payment
-                          </button>
-                          <button
-                            type="button"
+                          </Pressable>
+                          <Pressable
                             disabled={busy}
                             onClick={() => void handleSwitchToCod(o.orderReference)}
-                            className="btn-tactile h-7 px-3 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            className="min-h-[44px] px-5 rounded-full bg-[var(--surface-3)] text-[var(--ink-primary)] text-sm font-semibold cursor-pointer disabled:opacity-50"
                           >
-                            Switch to COD
-                          </button>
+                            Pay on delivery instead
+                          </Pressable>
                         </div>
                       )}
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => void handleReorder(o)}
-                      className="inline-flex items-center gap-1 font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
+                    <Pressable
+                      onClick={() => setExpandedOrderRef(expanded ? null : o.orderReference)}
+                      aria-expanded={expanded}
+                      className="flex min-h-[44px] w-full items-center justify-between rounded-[12px] bg-[var(--surface-3)] px-3 text-sm font-medium cursor-pointer"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" /> Reorder
-                    </button>
-                    {o.status === "DELIVERED" && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void handleDownloadInvoice(o.orderReference)}
-                          className="inline-flex items-center gap-1 font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" /> Download Invoice
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSupportOrder(o);
-                            setSupportOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1 font-semibold text-[var(--flyck-text)] underline cursor-pointer"
-                        >
-                          <LifeBuoy className="w-3.5 h-3.5" /> Refund / Help
-                        </button>
-                        <div className="flex items-center gap-0.5">
-                          {[1, 2, 3, 4, 5].map((star) => (
-                            <button
-                              key={star}
-                              type="button"
-                              onClick={() =>
-                                void handleRateOrder(o.orderReference, star)
-                              }
-                              aria-label={`Rate ${star} stars`}
-                              className="cursor-pointer"
-                            >
-                              <Star
-                                className={`w-3.5 h-3.5 ${
-                                  (o.rating ?? 0) >= star
-                                    ? "fill-amber-400 text-amber-400"
-                                    : "text-[var(--flyck-text-muted)]"
-                                }`}
-                              />
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    )}
+                      <span className="num-slashed">
+                        {o.items.length} {o.items.length === 1 ? "item" : "items"}
+                      </span>
+                      <ChevronDown
+                        className={`h-4 w-4 text-[var(--ink-muted)] transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
+                      />
+                    </Pressable>
+                    <Collapse open={expanded}>
+                      <ul className="space-y-2 pt-1">
+                        {o.items.map((item) => (
+                          <li key={item.sku} className="flex items-baseline justify-between gap-3 text-sm">
+                            <span className="min-w-0 truncate">
+                              <span className="num-slashed">{item.quantity}</span> × {item.productName}
+                            </span>
+                            <span className="num-slashed shrink-0 text-[var(--flyck-text-secondary)]">
+                              {formatINR(Number(item.lineTotal))}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </Collapse>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Pressable
+                        onClick={() => void handleReorder(o)}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--surface-3)] px-4 text-sm font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
+                      >
+                        <RotateCcw className="w-4 h-4" /> Reorder
+                      </Pressable>
+                      {o.status === "DELIVERED" && (
+                        <>
+                          <Pressable
+                            onClick={() => void handleDownloadInvoice(o.orderReference)}
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--surface-3)] px-4 text-sm font-semibold text-[var(--flyck-accent-text)] cursor-pointer"
+                          >
+                            <Download className="w-4 h-4" /> Invoice
+                          </Pressable>
+                          <Pressable
+                            onClick={() => {
+                              setSupportOrder(o);
+                              setSupportOpen(true);
+                            }}
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--surface-3)] px-4 text-sm font-semibold text-[var(--flyck-text)] cursor-pointer"
+                          >
+                            <LifeBuoy className="w-4 h-4" /> Refund or help
+                          </Pressable>
+                          <div className="flex items-center" role="group" aria-label="Rate this order">
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <button
+                                key={star}
+                                type="button"
+                                onClick={() => void handleRateOrder(o.orderReference, star)}
+                                aria-label={`Rate ${star} ${star === 1 ? "star" : "stars"}`}
+                                className="flex h-11 w-9 items-center justify-center cursor-pointer"
+                              >
+                                <Star
+                                  className={`w-5 h-5 ${
+                                    (o.rating ?? 0) >= star
+                                      ? "fill-amber-400 text-amber-400"
+                                      : "text-[var(--flyck-text-muted)]"
+                                  }`}
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </main>
