@@ -165,6 +165,99 @@ p {
   scroll-snap-align: start;
 }
 
+/* Prices: tabular figures with slashed zero so columns of amounts line up */
+.num-slashed {
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+/* ShelfCarousel: proximity snap, hidden scrollbar, wheel and trackpad scroll stay native */
+.shelf-track {
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.shelf-track::-webkit-scrollbar {
+  display: none;
+}
+
+.shelf-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 56px;
+  z-index: 10;
+  pointer-events: none;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+.shelf-fade[data-side="left"] {
+  left: 0;
+  background: linear-gradient(to right, var(--surface-0), transparent);
+}
+
+.shelf-fade[data-side="right"] {
+  right: 0;
+  background: linear-gradient(to left, var(--surface-0), transparent);
+}
+
+/* Arrows only exist on desktop with a fine hover pointer; touch keeps swipe + snap */
+.shelf-arrow {
+  display: none;
+  position: absolute;
+  top: 50%;
+  z-index: 20;
+  margin-top: -22px;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+.shelf-arrow[data-side="left"] {
+  left: -14px;
+}
+
+.shelf-arrow[data-side="right"] {
+  right: -14px;
+}
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .shelf-arrow {
+    display: block;
+  }
+}
+
+.shelf-arrow[data-hidden="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.shelf-arrow-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--surface-2);
+  color: var(--brand-ink);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-popover), var(--rim);
+  cursor: pointer;
+}
+
+.shelf-arrow-btn > svg {
+  transform: translateY(-0.5px);
+}
+
+/* Mobile: keep the Help, Roles and Sign out labels visible where hover does not exist */
+@media (hover: none) {
+  .expanding-keep .expanding-label {
+    grid-template-columns: 1fr;
+    opacity: 1;
+    margin-left: 6px;
+  }
+}
+
 /* Collapse: animates a row open or shut without touching height (grid 0fr <-> 1fr) */
 .collapse {
   display: grid;

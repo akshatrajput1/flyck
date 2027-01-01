@@ -6,11 +6,16 @@ import {
   LogOut,
   ShoppingBag,
   SlidersHorizontal,
+  Sprout,
 } from "lucide-react";
+import { opticalLogoSize } from "../lib/logo";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import MorphIcon from "./ui/MorphIcon";
 import AnimatedNumber from "./ui/AnimatedNumber";
+
+/** Square glyph balanced to the wordmark's optical weight (aspect 1, about 28px). */
+const BRAND_MARK = opticalLogoSize(1, 28 * 28);
 
 export interface NavbarProps {
   onOpenCockpit: () => void;
@@ -51,8 +56,16 @@ export default function Navbar({
           <button
             type="button"
             onClick={onGoHome}
-            className="btn-tactile font-display text-[19px] font-bold tracking-tight text-[var(--ink-primary)] shrink-0 cursor-pointer"
+            aria-label="Flyck home"
+            className="btn-tactile inline-flex items-center gap-2 font-display text-[19px] font-bold tracking-tight text-[var(--ink-primary)] shrink-0 cursor-pointer"
           >
+            <span
+              aria-hidden="true"
+              className="inline-flex items-center justify-center rounded-[8px] bg-[var(--brand-soft)] text-[var(--brand-ink)]"
+              style={{ width: BRAND_MARK.width, height: BRAND_MARK.height }}
+            >
+              <Sprout className="w-4 h-4" strokeWidth={2} />
+            </span>
             Flyck
           </button>
 
@@ -152,7 +165,7 @@ export default function Navbar({
             onClick={onOpenCockpit}
             title="Switch role (Ctrl + Shift + D)"
             aria-label="Switch demo role"
-            className="expanding-btn btn-tactile h-9 px-3 rounded-full inline-flex items-center justify-center text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] cursor-pointer"
+            className="expanding-btn expanding-keep btn-tactile h-9 px-3 rounded-full inline-flex items-center justify-center text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
             <span className="expanding-label hidden sm:inline-grid">
@@ -180,7 +193,7 @@ export default function Navbar({
               onClick={logout}
               aria-label="Sign out"
               title="Sign out"
-              className="expanding-btn btn-tactile h-9 px-3 rounded-full flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)] cursor-pointer"
+              className="expanding-btn expanding-keep btn-tactile h-9 px-3 rounded-full flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)] cursor-pointer"
             >
               <LogOut className="w-4 h-4 shrink-0" />
               <span className="expanding-label hidden lg:inline-grid text-xs font-medium">

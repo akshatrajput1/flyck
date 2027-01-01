@@ -8,3 +8,4 @@ export { default as TextMorph } from "./TextMorph";
 export { default as GenieDialog } from "./GenieDialog";
 export { default as StaggerIn } from "./StaggerIn";
 export { default as SegmentedTabs } from "./SegmentedTabs";
+export { default as ShelfCarousel } from "./ShelfCarousel";

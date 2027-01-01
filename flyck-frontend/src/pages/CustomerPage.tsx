@@ -13,6 +13,8 @@ import AnimatedNumber from "../components/ui/AnimatedNumber";
 import MorphIcon from "../components/ui/MorphIcon";
 import ElasticScrollContainer from "../components/ui/ElasticScrollContainer";
 import { useFlipList } from "../components/ui/useFlipList";
+import { ShelfCarousel } from "../motion";
+import { tintClassFor } from "../components/catalog/categoryVisuals";
 
 const SupportModal = lazy(() => import("../components/SupportModal"));
 const DeliveryPinPickerModal = lazy(
@@ -972,7 +974,7 @@ export default function CustomerPage({
                     }
                     className="btn-tactile flex flex-col items-center gap-1.5 text-center cursor-pointer group"
                   >
-                    <div className="apple-studio-well w-full aspect-square p-2 overflow-hidden flex items-center justify-center group-hover:bg-[var(--flyck-studio-hover)] transition-colors">
+                    <div className={`apple-studio-well w-full aspect-square p-2 overflow-hidden flex items-center justify-center group-hover:brightness-[0.97] transition ${tintClassFor(dept.slug)}`}>
                       <img
                         src={dept.imageUrl}
                         alt={dept.name}
@@ -1054,24 +1056,20 @@ export default function CustomerPage({
                     </button>
                   </div>
 
-                  <ElasticScrollContainer
-                    axis="x"
-                    className="flex gap-3 overflow-x-auto apple-snap-x pb-2 -mx-4 px-4 sm:mx-0 sm:px-0"
-                  >
+                  <ShelfCarousel label={shelf.title}>
                     {shelf.items.map((item) => (
-                      <div key={item.sku} className="apple-snap-item">
-                        <ProductCard
-                          product={item}
-                          compact
-                          getCartQty={getCartQty}
-                          onUpdateCart={(sku, qty, name, batchId) =>
-                            void updateCart(sku, qty, name, batchId)
-                          }
-                          onOpenDetail={openProductDetail}
-                        />
-                      </div>
+                      <ProductCard
+                        key={item.sku}
+                        product={item}
+                        compact
+                        getCartQty={getCartQty}
+                        onUpdateCart={(sku, qty, name, batchId) =>
+                          void updateCart(sku, qty, name, batchId)
+                        }
+                        onOpenDetail={openProductDetail}
+                      />
                     ))}
-                  </ElasticScrollContainer>
+                  </ShelfCarousel>
                 </section>
               ),
           )}

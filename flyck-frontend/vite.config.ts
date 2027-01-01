@@ -53,6 +53,6 @@ export default defineConfig({
     tailwindcss(),
   ],
   server: {
-    allowedHosts: [".vercel.run"],
+    allowedHosts: [".vercel.run", ".v0.build"],
   },
 });
